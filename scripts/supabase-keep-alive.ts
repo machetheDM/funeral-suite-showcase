@@ -92,9 +92,14 @@ async function main(): Promise<void> {
   console.log(`keep-alive ok  server_time=${result.serverTime}`);
 }
 
-const isDirectRun =
-  process.argv[1]?.includes("supabase-keep-alive") ||
-  process.argv[1]?.replace(/\\/g, "/").endsWith("supabase-keep-alive.ts");
+const isDirectRun = (() => {
+  const entry = process.argv[1]?.replace(/\\/g, "/");
+  if (!entry) return false;
+  return (
+    entry.endsWith("/supabase-keep-alive.ts") ||
+    entry.endsWith("/scripts/supabase-keep-alive.ts")
+  );
+})();
 
 if (isDirectRun) {
   main().catch((error: unknown) => {
