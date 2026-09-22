@@ -1,0 +1,19 @@
+#!/bin/sh
+# Gitleaks on the staged diff, before the secret is in history.
+#
+# WHY A HOOK, NOT ONLY CI
+#
+# By the time CI scans a pushed commit, the secret is in the history and
+# rotation is the only real fix. Failing the commit is cheaper. If gitleaks
+# is not installed, fail closed — a warning that still commits is how a
+# key lands in main "just this once".
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "gitleaks is not on PATH. Install it before committing:" >&2
+  echo "  winget install gitleaks.gitleaks" >&2
+  echo "  scoop install gitleaks" >&2
+  echo "  brew install gitleaks" >&2
+  exit 1
+fi
+
+gitleaks protect --staged --redact --no-banner

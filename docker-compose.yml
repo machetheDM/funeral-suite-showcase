@@ -1,0 +1,55 @@
+# Local Postgres for development and for the tenant-isolation tests.
+#
+# WHY THIS EXISTS
+#
+# The tenant boundary is row-level security, which is SQL living inside a
+# migration. A test that does not execute that SQL against a real Postgres is
+# not testing the boundary — it is testing a mock of it. SQLite cannot do RLS
+# at all, and pointing the test suite at the Supabase project would mean CI
+# holding credentials to the database that will one day contain a real
+# parlour's members. `edu-portal`'s CI deliberately holds no such credentials
+# and that principle is worth keeping.
+#
+# So: a throwaway Postgres here, and the same image as a service container in
+# CI. Local and CI run identical SQL against identical versions. Supabase is a
+# deploy target, not a development dependency.
+#
+# PORT 5435
+#
+# 5432 is the conventional one and 5434 is already taken by another project on
+# this machine. 5435 keeps them from colliding when both are up.
+#
+#   npm run db:up      start it
+#   npm run db:down    stop it, keep the data
+#   npm run db:reset   destroy the volume and rebuild from db/init — this is
+#                      how you re-run the role setup after editing it
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: funeral-suite-db
+    restart: unless-stopped
+    environment:
+      # Development credentials, committed on purpose. This database listens on
+      # localhost, holds nothing but fictional seed data, and is destroyed by
+      # `npm run db:reset`. Nothing here is reused anywhere real: the Supabase
+      # passwords live in .env, which is gitignored, and in the deploy
+      # platform's secret store.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: devonly_not_a_secret
+      POSTGRES_DB: funeral_suite
+    ports:
+      - "5435:5432"
+    volumes:
+      - funeral-suite-db-data:/var/lib/postgresql/data
+      # Runs once, on first creation of the volume only. Editing these files
+      # does nothing to an existing container — use `npm run db:reset`.
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d funeral_suite"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  funeral-suite-db-data:

@@ -1,0 +1,24 @@
+# Gitleaks configuration.
+#
+# Committed local-dev credentials are not secrets: they authenticate to a
+# localhost container that holds fictional data and is destroyed by
+# `npm run db:reset`. The same strings must never appear in a deploy secret
+# store. Allowlisting the files that are supposed to contain them means a
+# copy-paste into any other file still fails the scan — which is the point.
+
+title = "funeral-suite"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Published local-dev credentials for the throwaway Postgres. Not reused anywhere real."
+paths = [
+  '''^\.env\.example$''',
+  '''^docker-compose\.yml$''',
+  '''^db/init/01-roles\.sql$''',
+  '''^\.github/workflows/ci\.yml$''',
+]
+regexes = [
+  '''mmapula-demo-password-not-a-secret''',
+]
