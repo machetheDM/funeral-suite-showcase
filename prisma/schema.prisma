@@ -1,0 +1,205 @@
+// Phase 0 schema: only what is needed to prove the tenant boundary.
+//
+// `Member` and `Case` are deliberately stubs — a membership number and a name,
+// a reference and a name. The full model in docs/ARCHITECTURE.md §4 belongs to
+// Phases 1 and 2. What the isolation tests need is two real, tenant-scoped
+// business tables to leak between, and two is enough to prove it.
+//
+// Row-level security is not expressible in this file. It lives in
+// prisma/migrations/*_tenancy/migration.sql, which is handwritten SQL, and
+// rls-structure.test.ts fails the build if any table here ends up without it.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  // No url here. Prisma 7 moved connection details to prisma.config.ts for
+  // migrations, and the client takes a driver adapter. See that file for why
+  // the split is load-bearing for this project.
+}
+
+// ---------------------------------------------------------------------------
+// Tenancy
+// ---------------------------------------------------------------------------
+
+enum TenantKind {
+  LIVE
+  DEMO
+}
+
+/// One parlour. Its own id is the tenant id every other table carries.
+///
+/// app_user holds SELECT on this table and nothing else: provisioning a
+/// parlour is an operator action run as app_migrator, not something a request
+/// can do. See migration 0002.
+model Tenant {
+  id        String     @id @default(uuid()) @db.Uuid
+  /// Shown to people. "Mmapula Memorial Services (DEMO)".
+  name      String
+  /// Stable, URL-safe, used in login and in support conversations.
+  slug      String     @unique
+  /// DEMO tenants are excluded from anything that aggregates across tenants,
+  /// and the seed script will not write to a tenant that is not DEMO.
+  kind      TenantKind @default(LIVE)
+  createdAt DateTime   @default(now())
+
+  users    User[]
+  members  Member[]
+  cases    Case[]
+  sessions Session[]
+  auditLog AuditLog[]
+
+  @@index([kind])
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  STAFF
+  DRIVER
+}
+
+/// Somebody who logs in. Belongs to exactly one parlour.
+///
+/// `email` is unique across all tenants, not per tenant. That is a real
+/// constraint — one person cannot hold accounts at two parlours under one
+/// address — accepted because login has to find the account *before* a tenant
+/// context exists. The alternative is asking for the parlour slug at the login
+/// screen, which is friction on the one screen that cannot afford it.
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  email        String   @unique
+  /// As the person writes it themselves. No title, no honorific, no
+  /// salutation derived from it anywhere — see AGENTS.md, refusal 6.
+  name         String
+  /// Null until a password is set. Argon2id; never a fast hash.
+  passwordHash String?
+  role         UserRole @default(STAFF)
+  disabledAt   DateTime?
+  createdAt    DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sessions Session[]
+
+  @@index([tenantId])
+}
+
+/// A signed-in browser. Tenant-scoped, like everything else.
+///
+/// The cookie holds a random token, signed with jose so it cannot be edited
+/// in place. This table stores only the hash. A dump of the database cannot
+/// be replayed as a session, and a new table without RLS would fail the
+/// structural test — which is why Auth.js's unscoped Session/Account tables
+/// were not an option.
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @db.Uuid
+  userId    String    @db.Uuid
+  /// SHA-256 of the random token in the cookie. Unique globally so restore
+  /// can find the row before a tenant context exists, the same reason
+  /// User.email is unique globally.
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// The two business stubs the isolation tests need
+// ---------------------------------------------------------------------------
+
+/// A person on the book. Phase 2 grows this into dependants, premium
+/// schedules, waiting periods and lapse events; for now it exists to be
+/// leaked, and not to be.
+model Member {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  /// The parlour's own numbering. Unique within a parlour, not globally.
+  membershipNo String
+  /// As recorded by the parlour. No title field, deliberately.
+  fullName     String
+  createdAt    DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, membershipNo])
+  @@index([tenantId])
+}
+
+/// A funeral, from the first call to the final invoice. Phase 1 grows this.
+model Case {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  reference    String
+  /// The deceased is not a data subject under POPIA. The informant and the
+  /// family are, and they arrive with Phase 1.
+  deceasedName String
+  openedAt     DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, reference])
+  @@index([tenantId])
+}
+
+// ---------------------------------------------------------------------------
+// Audit
+// ---------------------------------------------------------------------------
+
+enum AuditAction {
+  READ
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGIN_FAILED
+  EXPORT
+}
+
+/// Who read or changed what, and when.
+///
+/// READ is in that enum on purpose. "Who looked at this family's file" is a
+/// question that needs an answer, and a log of writes only cannot give it.
+///
+/// Append-only at the database, not by convention: migration 0002 grants
+/// app_user SELECT and INSERT and nothing else, and writes no UPDATE or DELETE
+/// policy. A tenant cannot edit its own trail, and neither can this codebase.
+model AuditLog {
+  id       String      @id @default(uuid()) @db.Uuid
+  tenantId String      @db.Uuid
+  at       DateTime    @default(now())
+
+  /// Null for actions with no signed-in actor — a failed login, a scheduled
+  /// sweep. Never null for a READ.
+  actorId    String? @db.Uuid
+  /// Copied, not joined. The log has to stay readable after a user is removed.
+  actorEmail String?
+
+  action   AuditAction
+  /// The model name: "Member", "Claim", "Case".
+  entity   String
+  entityId String? @db.Uuid
+
+  /// Where it happened, and why — a route and, for a read, the reason it was
+  /// legitimate. A trail that cannot say why is hard to defend under POPIA.
+  route   String?
+  purpose String?
+
+  meta Json?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, at])
+  @@index([tenantId, entity, entityId])
+  @@index([tenantId, actorId, at])
+}

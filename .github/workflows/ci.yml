@@ -1,0 +1,161 @@
+# Continuous integration.
+#
+# WHY THIS EXISTS
+#
+# Tenant isolation, the audit trail, and credentials login are enforced by
+# tests that talk to a real Postgres. A test that guards against a mistake
+# somebody is about to make — a table without RLS, a login lookup that
+# returns two rows, a demo seed that writes to a LIVE parlour — only works
+# if something runs it before the merge. Locally it depends on remembering.
+#
+# WHY IT HOLDS NO DATABASE CREDENTIALS
+#
+# The tenant boundary is SQL. SQLite cannot do RLS, and pointing this suite
+# at the Supabase project would mean CI holding credentials to the database
+# that will one day contain a real parlour's members. edu-portal's CI
+# deliberately holds no such credentials and that principle is worth keeping.
+#
+# So: a throwaway Postgres 16 service container, the same image as
+# docker-compose.yml, with the committed local-dev passwords from
+# db/init/01-roles.sql. Those passwords authenticate to this runner's
+# container and nowhere else. Supabase is a deploy target, not a CI
+# dependency.
+#
+# WHY LINT IS BLOCKING
+#
+# edu-portal's lint is advisory because it inherited 189 errors and a
+# permanently-red pipeline gets ignored. This repo has no backlog. Do not
+# let one accumulate. `continue-on-error` on this step is how it starts.
+#
+# WHY npm ci, NOT npm install
+#
+# ci installs exactly the lockfile and fails if package.json and the lock
+# disagree, which is the difference between testing what will ship and
+# testing something adjacent to it. postinstall runs `prisma generate`,
+# which reads the schema file and needs no database.
+#
+# WHY THE OVERRIDES STAY
+#
+# package.json pins:
+#
+#   "overrides": { "mysql2": "^3.23.1", "deepmerge-ts": "^8.0.0" }
+#
+# Without them, `npm audit --audit-level=high` reports four high-severity
+# advisories inside the Prisma CLI's tree (two in mysql2, two via
+# @prisma/config → deepmerge-ts). npm's own suggested fix is downgrading
+# to prisma@6.19.3, which would delete prisma.config.ts and undo the
+# two-role split in ARCHITECTURE / HANDOVER §6.1. The overrides remove the
+# vulnerable code instead of suppressing the finding. If a future Prisma
+# pins a conflicting mysql2, `npm ci` will break loudly — that is the
+# acceptable failure. Re-verify, do not just delete the block.
+#
+# WHY GITLEAKS IS HERE AND ALSO A HOOK
+#
+# A secret that reaches git history is a rotation event. CI is the backstop
+# for a laptop that skipped the hook. The hook in .githooks/pre-commit is
+# the cheaper control; this step is the one that cannot be forgotten. Use
+# gitleaks-action@v3: v2's Node 20 runtime was removed from GitHub-hosted
+# runners on 16 September 2026.
+#
+# Do not upgrade Prisma because `latest` currently points at an RC. The
+# pin is 7.10.0, exact, on purpose.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A second push supersedes the first: there is no value in finishing a run
+# for a commit that is already history.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: devonly_not_a_secret
+          POSTGRES_DB: funeral_suite
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d funeral_suite"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://app_user:devonly_not_a_secret@localhost:5432/funeral_suite?schema=public
+      MIGRATE_DATABASE_URL: postgresql://app_migrator:devonly_not_a_secret@localhost:5432/funeral_suite?schema=public
+      SESSION_SECRET: ci_only_session_secret_not_for_production_use_32b
+      ALLOW_DEMO_SEED: "0"
+
+    steps:
+      # fetch-depth 0: gitleaks scans history, not only the HEAD tree. A
+      # secret added two commits ago and "removed" in HEAD is still in the
+      # object store.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v5
+        with:
+          # Matches the version this is developed on. Pinned to the major
+          # rather than "latest" so a Node release cannot turn a green
+          # branch red overnight without anybody choosing it.
+          node-version: "24"
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Audit (high and above)
+        run: npm run audit:high
+
+      # Roles live in db/init/01-roles.sql and run on a volume's first
+      # boot locally. A GHA service container has no such mount, so we
+      # apply the same file here. Editing that file without this step
+      # would make CI a different database from the one the tests were
+      # written against.
+      - name: Create database roles
+        env:
+          PGPASSWORD: devonly_not_a_secret
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+          psql -h localhost -U postgres -d funeral_suite -v ON_ERROR_STOP=1 -f db/init/01-roles.sql
+
+      - name: Migrate
+        run: npm run db:deploy
+
+      - name: Test
+        run: npm test
+
+      # Last because it is the slowest, and because a type error or a
+      # failing boundary test is more useful to see first.
+      - name: Build
+        run: npm run build

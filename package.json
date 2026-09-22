@@ -1,0 +1,54 @@
+{
+  "name": "funeral-suite",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test --test-concurrency=1 \"src/**/*.test.ts\"",
+    "verify:boundary": "tsx scripts/verify-boundary.ts",
+    "keep-alive": "tsx scripts/supabase-keep-alive.ts",
+    "sync:showcase": "tsx scripts/sync-showcase.ts",
+    "sync:showcase:write": "tsx scripts/sync-showcase.ts --write",
+    "seed:demo": "tsx prisma/seed-demo.ts",
+    "seed:demo:write": "tsx prisma/seed-demo.ts --write",
+    "audit:high": "npm audit --audit-level=high",
+    "prepare": "node scripts/install-git-hooks.mjs",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d --wait && prisma migrate deploy",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.0",
+    "@prisma/client": "7.10.0",
+    "argon2": "^0.45.1",
+    "jose": "^6.2.12",
+    "next": "16.3.5",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.3.5",
+    "pg": "^8.23.0",
+    "prisma": "7.10.0",
+    "tailwindcss": "^4",
+    "tsx": "^4.23.15",
+    "typescript": "^5"
+  },
+  "overrides": {
+    "mysql2": "^3.23.1",
+    "deepmerge-ts": "^8.0.0"
+  }
+}
