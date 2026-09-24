@@ -155,7 +155,12 @@ jobs:
       - name: Test
         run: npm test
 
-      # Last because it is the slowest, and because a type error or a
-      # failing boundary test is more useful to see first.
+      # Last-but-one because it is the slowest compile, and because a type
+      # error or a failing boundary test is more useful to see first.
       - name: Build
         run: npm run build
+
+      # Needs the production build above. Proves the credentials form and
+      # proxy matcher in a real Next request — unit tests alone do not.
+      - name: Smoke login request
+        run: npm run smoke:login
