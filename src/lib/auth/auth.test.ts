@@ -26,6 +26,7 @@ import {
   TENANT_B,
   USER_A,
   USER_B,
+  DRIVER_A,
   MEMBER_A,
   MEMBER_B,
   appPool,
@@ -217,6 +218,116 @@ describe("login", () => {
       () => withSessionCookieForTests(cookieValue, () => requireActor()),
       { message: INVALID_SESSION },
     );
+  });
+});
+
+describe("holding sign-in after wrong passwords", () => {
+  const wrong = (now?: Date) =>
+    assert.rejects(() => login(USER_A.email, "not-the-password", now), { message: INVALID_CREDENTIALS });
+
+  it("refuses the right password after five wrong ones, in the same words as a wrong one", async () => {
+    for (let n = 0; n < 5; n += 1) await wrong();
+
+    // The same message. A different one would tell a stranger that this
+    // email is on somebody's book.
+    await assert.rejects(() => login(USER_A.email, PASSWORD_A), { message: INVALID_CREDENTIALS });
+    await assert.rejects(() => requireActor(), { message: NO_SESSION });
+  });
+
+  it("still lets the right password in after four wrong ones", async () => {
+    for (let n = 0; n < 4; n += 1) await wrong();
+    const { actor } = await login(USER_A.email, PASSWORD_A);
+    assert.equal(actor.userId, USER_A.id);
+  });
+
+  it("lets go after fifteen minutes, however often sign-in was tried during the hold", async () => {
+    for (let n = 0; n < 5; n += 1) await wrong();
+    // Tried again, and again, while held. If these counted, the hold would
+    // never end for somebody who kept trying.
+    for (let n = 0; n < 3; n += 1) {
+      await assert.rejects(() => login(USER_A.email, PASSWORD_A), { message: INVALID_CREDENTIALS });
+    }
+
+    const later = new Date(Date.now() + 16 * 60_000);
+    const { actor } = await login(USER_A.email, PASSWORD_A, later);
+    assert.equal(actor.userId, USER_A.id);
+  });
+
+  it("starts the count again after a sign-in that worked", async () => {
+    for (let n = 0; n < 4; n += 1) await wrong();
+    await login(USER_A.email, PASSWORD_A);
+    for (let n = 0; n < 4; n += 1) await wrong();
+
+    const { actor } = await login(USER_A.email, PASSWORD_A);
+    assert.equal(actor.userId, USER_A.id);
+  });
+
+  it("lets the owner end a colleague's hold by setting their password in the room", async () => {
+    const driverPassword = "correct-horse-driver-a";
+    await setUserPasswordHash(TENANT_A.id, DRIVER_A.id, await hashPassword(driverPassword));
+    for (let n = 0; n < 5; n += 1) {
+      await assert.rejects(() => login(DRIVER_A.email, "not-the-password"), { message: INVALID_CREDENTIALS });
+    }
+    await assert.rejects(() => login(DRIVER_A.email, driverPassword), { message: INVALID_CREDENTIALS });
+
+    const next = "a-new-password-for-the-driver";
+    await withActor(ownerA, { purpose: "owner resets a colleague's password", route: "/account" }, (dal) =>
+      dal.account.setColleaguePassword(DRIVER_A.id, next),
+    );
+
+    const { actor } = await login(DRIVER_A.email, next);
+    assert.equal(actor.userId, DRIVER_A.id);
+  });
+
+  it("holds one person and leaves everybody else's sign-in alone", async () => {
+    for (let n = 0; n < 5; n += 1) await wrong();
+    const { actor } = await login(USER_B.email, PASSWORD_B);
+    assert.equal(actor.userId, USER_B.id);
+  });
+
+  it("marks an attempt refused by the hold, so the trail shows it was not another wrong password", async () => {
+    for (let n = 0; n < 5; n += 1) await wrong();
+    await assert.rejects(() => login(USER_A.email, PASSWORD_A), { message: INVALID_CREDENTIALS });
+
+    const failed = await withActor(ownerA, { purpose: "test inspecting the trail" }, (dal) =>
+      dal.unaudited.auditLog.findMany({
+        where: { action: "LOGIN_FAILED" },
+        orderBy: { at: "asc" },
+        select: { meta: true },
+      }),
+    );
+    assert.equal(failed.length, 6);
+    assert.deepEqual(failed.map((row) => row.meta), [null, null, null, null, null, { held: true }]);
+  });
+});
+
+describe("wrong passwords sent at once", () => {
+  it("checks no more than five of twenty sent together, and the right password is then held", async () => {
+    // Sent at once, each used to read the trail before any of them had
+    // written to it, so all twenty were checked against the password. Under
+    // the lock on the person's row, one is checked at a time and the rest
+    // are refused unchecked.
+    const results = await Promise.allSettled(
+      Array.from({ length: 20 }, () => login(USER_A.email, "not-the-password")),
+    );
+    assert.ok(results.every((r) => r.status === "rejected" && (r.reason as Error).message === INVALID_CREDENTIALS));
+
+    const failed = await withActor(ownerA, { purpose: "test inspecting the trail" }, (dal) =>
+      dal.unaudited.auditLog.findMany({ where: { action: "LOGIN_FAILED" }, select: { meta: true } }),
+    );
+    assert.equal(failed.length, 20, "every attempt is on the trail, checked or not");
+    const checked = failed.filter((row) => row.meta === null).length;
+    assert.ok(checked >= 1 && checked <= 5, `checked ${checked} of 20`);
+    assert.ok(
+      failed.every((row) => row.meta === null || JSON.stringify(row.meta) === '{"busy":true}' || JSON.stringify(row.meta) === '{"held":true}'),
+    );
+
+    // Whatever got through, five more one after another reach the hold, and
+    // the busy ones did not count towards it early.
+    for (let n = checked; n < 5; n += 1) {
+      await assert.rejects(() => login(USER_A.email, "not-the-password"), { message: INVALID_CREDENTIALS });
+    }
+    await assert.rejects(() => login(USER_A.email, PASSWORD_A), { message: INVALID_CREDENTIALS });
   });
 });
 

@@ -8,6 +8,16 @@ import argon2 from "argon2";
  * guide names, and the one User.passwordHash was documented as.
  */
 
+/** Twelve characters. Shorter is refused before it is hashed. */
+export const MIN_PASSWORD_LENGTH = 12;
+
+export function passwordProblem(password: string): string | null {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  return null;
+}
+
 export async function hashPassword(password: string): Promise<string> {
   return argon2.hash(password, { type: argon2.argon2id });
 }

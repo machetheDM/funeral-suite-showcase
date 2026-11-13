@@ -9,7 +9,7 @@
  */
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { withActor } from "./dal";
+import { AccessDeniedError, withActor } from "./dal";
 import type { Actor } from "./actor";
 import { disconnect } from "./client";
 import {
@@ -17,6 +17,7 @@ import {
   TENANT_B,
   USER_A,
   USER_B,
+  DRIVER_A,
   MEMBER_A,
   MEMBER_B,
   CASE_A,
@@ -37,6 +38,13 @@ const ownerB: Actor = {
   tenantId: TENANT_B.id,
   email: USER_B.email,
   role: "OWNER",
+};
+
+const driverA: Actor = {
+  userId: DRIVER_A.id,
+  tenantId: TENANT_A.id,
+  email: DRIVER_A.email,
+  role: "DRIVER",
 };
 
 const enquiry = { purpose: "family enquiry by phone", route: "/members/[id]" };
@@ -129,6 +137,66 @@ describe("listing", () => {
     assert.equal(reads.length, 1);
     assert.equal(reads[0].entityId, null);
     assert.deepEqual(reads[0].meta, { count: 1 });
+  });
+
+  it("reads the whole book with its premiums as one entry, however many members are on it", async () => {
+    const period = "2026-10";
+    for (const n of [1, 2, 3]) {
+      const member = await withActor(ownerA, { purpose: "enrol for the book test" }, (dal) =>
+        dal.members.create({ membershipNo: `A-LINE-${n}`, fullName: `Book Line ${n}`, monthlyPremiumCents: 10000 }),
+      );
+      await withActor(ownerA, { purpose: "premium for the book test" }, (dal) =>
+        dal.members.recordPremium(member.id, { kind: "RECEIVED", amountCents: 10000, period, method: "CASH" }),
+      );
+    }
+    const before = (await trail(TENANT_A.id)).length;
+
+    const book = await withActor(ownerA, { purpose: "see who is paid up", route: "/book" }, (dal) =>
+      dal.members.book(),
+    );
+
+    assert.equal(book.length, 4);
+    const enrolled = book.filter((line) => line.membershipNo.startsWith("A-LINE-"));
+    assert.equal(enrolled.length, 3);
+    assert.deepEqual(
+      enrolled.map((line) => line.premiums),
+      [1, 2, 3].map(() => [{ kind: "RECEIVED", amountCents: 10000, period }]),
+    );
+
+    const added = (await trail(TENANT_A.id)).slice(before);
+    assert.equal(added.length, 1, "the book read wrote more than one audit entry");
+    assert.equal(added[0].entity, "Member");
+    assert.equal(added[0].entityId, null);
+    assert.deepEqual(added[0].meta, { count: 4, book: true });
+  });
+
+  it("reads the owner's overview as one entry that names no family, and refuses a driver", async () => {
+    const before = (await trail(TENANT_A.id)).length;
+    const rows = await withActor(ownerA, { purpose: "see the parlour as it stands today", route: "/overview" }, (dal) =>
+      dal.overview.rows(new Date()),
+    );
+    assert.equal(rows.book.length, 1);
+    assert.equal(rows.cases.length, 1);
+    assert.equal(rows.inColdRoom, 0);
+    const added = (await trail(TENANT_A.id)).slice(before);
+    assert.equal(added.length, 1);
+    assert.equal(added[0].entity, "Tenant");
+    assert.deepEqual(added[0].meta, { overview: true, members: 1, cases: 1 });
+    await assert.rejects(
+      () => withActor(driverA, { purpose: "curiosity", route: "/overview" }, (dal) => dal.overview.rows(new Date())),
+      AccessDeniedError,
+    );
+  });
+
+  it("refuses a driver the whole book, and keeps another parlour's members out of it", async () => {
+    await assert.rejects(
+      () => withActor(driverA, { purpose: "curiosity", route: "/book" }, (dal) => dal.members.book()),
+      AccessDeniedError,
+    );
+    const book = await withActor(ownerA, { purpose: "see who is paid up", route: "/book" }, (dal) =>
+      dal.members.book(),
+    );
+    assert.deepEqual(book.map((line) => line.id), [MEMBER_A]);
   });
 });
 

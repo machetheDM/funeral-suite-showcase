@@ -49,6 +49,54 @@ export async function readSessionToken(cookie: string): Promise<string | null> {
     const { payload } = await jwtVerify(cookie, sessionSecret(), {
       algorithms: ["HS256"],
     });
+    // A member's cookie carries an audience; a staff cookie never does. Its
+    // token would find no Session row anyway, but it is refused here first.
+    if (payload.aud !== undefined) return null;
+    return typeof payload.t === "string" ? payload.t : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The member app's two cookies are signed with the same secret as staff
+ * sessions, so each carries an audience and is read only for that one. A
+ * staff cookie cannot be presented as a member's, a phone's cookie cannot be
+ * presented as a signed-in session, and neither the other way round.
+ */
+export type MemberTokenAudience = "fs:member-session" | "fs:member-device";
+
+export function newMemberToken(ttlMs: number, now: Date = new Date()): {
+  token: string;
+  tokenHash: string;
+  expiresAt: Date;
+} {
+  const token = randomBytes(32).toString("base64url");
+  return { token, tokenHash: hashToken(token), expiresAt: new Date(now.getTime() + ttlMs) };
+}
+
+export async function signMemberCookie(
+  token: string,
+  expiresAt: Date,
+  audience: MemberTokenAudience,
+): Promise<string> {
+  return new SignJWT({ t: token })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setAudience(audience)
+    .setExpirationTime(expiresAt)
+    .sign(sessionSecret());
+}
+
+export async function readMemberToken(
+  cookie: string,
+  audience: MemberTokenAudience,
+): Promise<string | null> {
+  try {
+    const { payload } = await jwtVerify(cookie, sessionSecret(), {
+      algorithms: ["HS256"],
+      audience,
+    });
     return typeof payload.t === "string" ? payload.t : null;
   } catch {
     return null;

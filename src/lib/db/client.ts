@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
 import { loadEnvOnce } from "@/lib/env";
+import { oneAtATime } from "./one-at-a-time";
 
 /**
  * The application's database connection.
@@ -46,6 +47,20 @@ function connectionString(): string {
   return url;
 }
 
+/**
+ * The Postgres adapter, with each transaction's queries kept in a line.
+ * one-at-a-time.ts says why. Only transactions are touched: a query outside
+ * one takes its own connection from the pool and has nothing to wait behind.
+ */
+class OneAtATimePg extends PrismaPg {
+  async connect() {
+    const adapter = await super.connect();
+    const start = adapter.startTransaction.bind(adapter);
+    adapter.startTransaction = async (isolationLevel) => oneAtATime(await start(isolationLevel));
+    return adapter;
+  }
+}
+
 // Next.js reloads modules on every edit in development; without this the
 // process accumulates one connection pool per save until Postgres refuses.
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
@@ -56,7 +71,7 @@ export function getPrisma(): PrismaClient {
   if (globalForPrisma.prisma) return globalForPrisma.prisma;
 
   instance ??= new PrismaClient({
-    adapter: new PrismaPg({ connectionString: connectionString() }),
+    adapter: new OneAtATimePg({ connectionString: connectionString() }),
   });
 
   if (process.env.NODE_ENV !== "production") {

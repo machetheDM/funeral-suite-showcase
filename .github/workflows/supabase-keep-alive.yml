@@ -1,4 +1,4 @@
-# Weekly ping so a free Supabase project does not pause.
+# Twice-weekly ping so a free Supabase project does not pause.
 #
 # WHY THIS EXISTS
 #
@@ -20,8 +20,13 @@ name: Supabase keep-alive
 
 on:
   schedule:
-    # Mondays 06:00 UTC — well inside a week, before a free project can pause.
-    - cron: "0 6 * * 1"
+    # Mondays and Thursdays, 06:00 UTC. Once a week was not enough: on
+    # 5 October 2026 GitHub started the Monday run about eight hours late, 43 minutes
+    # past a week since the last good ping, and Supabase had paused the project.
+    # GitHub delays scheduled runs under load and promises no start time, so
+    # the gap has to leave days of slack, not minutes. Three or four days
+    # apart, one late or dropped run still lands inside the week.
+    - cron: "0 6 * * 1,4"
   workflow_dispatch:
 
 permissions:
@@ -44,16 +49,24 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "24"
           cache: npm
 
       - name: Install dependencies
-        # postinstall runs prisma generate; no database required for that.
-        run: npm ci
+        # Skip lifecycle scripts (postinstall → prisma generate, prepare →
+        # git hooks). keep-alive uses `pg` + SELECT 1 only — it never imports
+        # the generated Prisma client and never migrates. Without
+        # --ignore-scripts, prisma generate loads prisma.config.ts, which
+        # requires MIGRATE_DATABASE_URL even for generate. That would force
+        # this job to hold a migrator secret it must not have (or to misuse
+        # DATABASE_URL as one). Prefer skip-generate over a dummy migrator URL.
+        run: npm ci --ignore-scripts
 
       - name: Keep-alive ping
         env:
