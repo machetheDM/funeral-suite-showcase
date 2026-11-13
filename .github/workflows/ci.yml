@@ -38,16 +38,34 @@
 #
 # package.json pins:
 #
-#   "overrides": { "mysql2": "^3.23.1", "deepmerge-ts": "^8.0.0" }
+#   "overrides": { "mysql2": "^3.23.1", "deepmerge-ts": "^8.0.0",
+#                  "source-map-js": "^1.2.2", "sharp": "^0.35.5" }
 #
 # Without them, `npm audit --audit-level=high` reports four high-severity
 # advisories inside the Prisma CLI's tree (two in mysql2, two via
 # @prisma/config → deepmerge-ts). npm's own suggested fix is downgrading
 # to prisma@6.19.3, which would delete prisma.config.ts and undo the
-# two-role split in ARCHITECTURE / HANDOVER §6.1. The overrides remove the
+# two-role split in ARCHITECTURE / HANDOVER §6.1. source-map-js was added on
+# 6 October 2026 for GHSA-68fv-2mgg-jv7q: next and tailwind pin postcss
+# versions that still allow 1.2.1, and 1.2.2 is the fix. sharp was added the
+# same day for GHSA-wq5f-xc86-pv6w (its bundled librsvg): next 16.3.8 allows
+# 0.35.4, the image ships it for image optimisation, and 0.35.5 is the fix.
+# The overrides remove the
 # vulnerable code instead of suppressing the finding. If a future Prisma
 # pins a conflicting mysql2, `npm ci` will break loudly — that is the
 # acceptable failure. Re-verify, do not just delete the block.
+#
+# WHY THE AUDIT STEP IS A SCRIPT
+#
+# An override only works when a fixed version exists. On 3 October 2026 an
+# advisory covered every released version of a package that only the lint
+# tooling pulls in, and the build went red before the tests ran. `npm run
+# audit:high` now runs scripts/audit-gate.ts, which still fails on any high
+# or critical advisory, with one written door: an advisory that reaches only
+# development tooling may be named in security/audit-exceptions.json with a
+# reason and a date, and the build fails again when that date passes. An
+# advisory that reaches what is deployed cannot be excepted. Do not replace
+# this with `continue-on-error`: a step that cannot fail is not a gate.
 #
 # WHY GITLEAKS IS HERE AND ALSO A HOOK
 #
@@ -56,6 +74,46 @@
 # the cheaper control; this step is the one that cannot be forgotten. Use
 # gitleaks-action@v3: v2's Node 20 runtime was removed from GitHub-hosted
 # runners on 16 September 2026.
+#
+# WHY THE IMAGE IS PUBLISHED BY A JOB OF ITS OWN
+#
+# `npm ci` runs every dependency's install script, and the build and the
+# tests run code from hundreds of packages. Until 11 November 2026 all of
+# that ran in a job that held `packages: write`, and actions/checkout left
+# the token in .git/config where any of it could read it: one compromised
+# package could have pushed its own image under the tag Azure deploys.
+# Now `verify` holds read-only permissions and checks out without keeping
+# the token, and `publish` holds `packages: write` with nothing to run but
+# `docker load` and `docker push` of the very image `verify` tested.
+#
+# WHY EVERY ACTION IS PINNED TO A COMMIT
+#
+# A tag is a pointer its owner, or whoever steals their account, can move.
+# In March 2025 tj-actions/changed-files had every tag moved to code that
+# printed runners' secrets into public logs. A full commit SHA cannot be
+# moved. The comment after each pin names the release; Dependabot
+# (.github/dependabot.yml) proposes the next one as a pull request, which
+# runs this workflow before anything trusts it. Tools fetched by URL
+# (Trivy, actionlint) are pinned by version and checked against a SHA-256
+# written here, for the same reason.
+#
+# WHY THE IMAGE IS SCANNED
+#
+# `npm audit` sees package.json. It does not see the Debian packages under
+# the image, or what Next's tracing actually copied into it. Trivy reads
+# the built image itself and fails on a HIGH or CRITICAL finding that has a
+# fixed version. As with the npm gate, there is one written door:
+# .trivyignore.yaml, where each entry carries a statement and an
+# `expired_at` date after which the build fails again. The software bill of
+# materials it writes is kept with the run, so "were we running the
+# vulnerable version on the 3rd?" has an answer.
+#
+# WHY THE WORKFLOWS ARE LINTED
+#
+# These files deploy to Azure and handle the database string. actionlint
+# type-checks expressions, catches a misspelt `needs`, and runs shellcheck
+# on every `run:` block, where a missing quote is the difference between a
+# masked secret and a printed one.
 #
 # Do not upgrade Prisma because `latest` currently points at an RC. The
 # pin is 7.10.0, exact, on purpose.
@@ -73,14 +131,17 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
-  pull-requests: write
+# Nothing by default. Each job says what it needs.
+permissions: {}
 
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      # gitleaks-action comments on a pull request when it finds a secret.
+      pull-requests: write
 
     services:
       postgres:
@@ -102,21 +163,25 @@ jobs:
       MIGRATE_DATABASE_URL: postgresql://app_migrator:devonly_not_a_secret@localhost:5432/funeral_suite?schema=public
       SESSION_SECRET: ci_only_session_secret_not_for_production_use_32b
       ALLOW_DEMO_SEED: "0"
+      ALLOW_TRIAL_PROVISION: "0"
 
     steps:
       # fetch-depth 0: gitleaks scans history, not only the HEAD tree. A
       # secret added two commits ago and "removed" in HEAD is still in the
       # object store.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
+          # The steps below run third-party install scripts. None of them
+          # needs to push, so none of them gets the token.
+          persist-credentials: false
 
       - name: Gitleaks
-        uses: gitleaks/gitleaks-action@v3
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           # Matches the version this is developed on. Pinned to the major
           # rather than "latest" so a Node release cannot turn a green
@@ -152,6 +217,26 @@ jobs:
       - name: Migrate
         run: npm run db:deploy
 
+      # The same read-only check that is run against a hosted database
+      # before a parlour's records go into it. Run here so the check itself
+      # cannot rot: a fresh database built from this commit must be ready.
+      - name: Check the database is ready
+        run: npm run check:database
+
+      # Breaks the tenant and member boundaries twelve ways, each inside a
+      # transaction that is rolled back, and fails if a break goes unnoticed.
+      # A security test that cannot fail is believed anyway.
+      - name: Prove the boundary catches its own removal
+        run: npm run verify:boundary
+
+      # Everything above runs where the admin is a superuser. A hosted
+      # Postgres has none, and that difference refused every sign-in until
+      # migration 20261003090000. This rebuilds the hosted setup on a
+      # throwaway database with a non-superuser admin, then breaks it on
+      # purpose. scripts/prove-hosted-setup.ts says what it cannot show.
+      - name: Prove the hosted setup
+        run: npm run prove:hosted-setup
+
       - name: Test
         run: npm test
 
@@ -164,3 +249,194 @@ jobs:
       # proxy matcher in a real Next request — unit tests alone do not.
       - name: Smoke login request
         run: npm run smoke:login
+
+      # The image Azure Container Apps will run, built from this commit and
+      # checked the same way. The build runs with no database and no secret:
+      # if it needed one, the image would carry it. The container then gets
+      # the CI database's app_user string and session secret at start, which
+      # is how the host will give it the real ones.
+      #
+      # --network host so the container reaches the Postgres service on
+      # localhost:5432 without a second connection string.
+      # Labelled with the commit and the repository, so `docker inspect` on
+      # whatever Azure runs says where it came from.
+      - name: Build the container image
+        run: |
+          docker build -t funeral-suite:ci \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            .
+
+      - name: Smoke login request against the image
+        env:
+          SMOKE_BASE_URL: http://127.0.0.1:3000
+        run: |
+          docker run -d --name funeral-suite --network host \
+            -e DATABASE_URL -e SESSION_SECRET funeral-suite:ci
+          npm run smoke:login || { docker logs funeral-suite; exit 1; }
+          if docker exec funeral-suite printenv MIGRATE_DATABASE_URL >/dev/null; then
+            echo "The image carries the migrator's connection string"; exit 1
+          fi
+          test "$(docker exec funeral-suite id -u)" != "0"
+          # DATABASE_URL on Azure names this file to verify the database.
+          docker exec funeral-suite test -r /app/security/supabase-root-2021.crt
+          docker rm -f funeral-suite
+
+      # A pinned release, checked against its published SHA-256 before it
+      # runs. Not aquasecurity/trivy-action: a binary checked here cannot be
+      # changed under us by a moved tag.
+      - name: Install Trivy
+        env:
+          TRIVY_VERSION: "0.76.2"
+          TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+        run: |
+          set -euo pipefail
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$tarball"
+          echo "$TRIVY_SHA256  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" --version
+
+      # The vulnerability database is fetched from Google's mirror first and
+      # GitHub's second: ghcr.io rate-limits anonymous pulls, and a gate that
+      # fails because a download was refused teaches people to skip it.
+      - name: Scan the image (fixable HIGH and CRITICAL fail the build)
+        env:
+          TRIVY_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2
+          TRIVY_NO_PROGRESS: "true"
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/trivy" image --scanners vuln --format cyclonedx \
+            --output sbom.cdx.json funeral-suite:ci
+          "$RUNNER_TEMP/trivy" image --scanners vuln --skip-db-update \
+            --severity HIGH,CRITICAL --ignore-unfixed \
+            --ignorefile .trivyignore.yaml \
+            --format table --exit-code 1 funeral-suite:ci | tee trivy.txt
+          {
+            echo "## Image scan"
+            echo
+            echo '```'
+            cat trivy.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the bill of materials
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.sha }}
+          path: sbom.cdx.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+      # The exact image the steps above tested, for the publish job. Only on
+      # main, and kept a day: it exists to cross from one job to the next.
+      - name: Hand the tested image to the publish job
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker save funeral-suite:ci | gzip -1 > image.tar.gz
+
+      - name: Upload the tested image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: image.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  workflows:
+    name: Lint the workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # shellcheck is on the runner image already; actionlint finds it and
+      # checks every run: block with it.
+      - name: actionlint
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$tarball"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+  # infra/main.bicep describes the live Azure app (infra/README.md). It is
+  # compiled and linted here, with infra/bicepconfig.json turning the rules
+  # that matter for secrets into errors, so a template that would not deploy,
+  # or would output a secret, never reaches main. Whether it matches what
+  # Azure runs is infra-drift.yml's question, which needs Azure; this needs
+  # nothing but the file.
+  infrastructure:
+    name: Check the infrastructure code
+    # Pinned: the Azure CLI is on the 24.04 image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Bicep, pinned
+        run: az bicep install --version v0.49.2
+
+      - name: Compile, lint, and compile the parameters
+        run: |
+          set -euo pipefail
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep lint --file infra/main.bicep
+          az bicep build-params --file infra/main.bicepparam --stdout > /dev/null
+
+  # Publishes to this repository's private GitHub package, which the host
+  # pulls from (docs/DEPLOY.md §6). Publishing is not deploying: deploy.yml
+  # points Azure at it after this run passes, and stops first if the commit
+  # carries a migration the hosted database has not had. Tagged with the
+  # commit, so a revision names exactly what it runs.
+  #
+  # The only job that can write a package, and it runs no project code: it
+  # loads the image `verify` built and tested, and pushes it.
+  publish:
+    name: Publish the tested image
+    needs: [verify, workflows, infrastructure]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+
+      - name: Push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          docker load --input image.tar.gz
+          revision=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' funeral-suite:ci)
+          if [ "$revision" != "$GITHUB_SHA" ]; then
+            echo "The image is labelled $revision, not $GITHUB_SHA. Not publishing."
+            exit 1
+          fi
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag funeral-suite:ci "$image:$GITHUB_SHA"
+          docker tag funeral-suite:ci "$image:main"
+          docker push "$image:$GITHUB_SHA"
+          docker push "$image:main"
+          docker logout ghcr.io

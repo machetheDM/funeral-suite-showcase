@@ -21,4 +21,22 @@ paths = [
 ]
 regexes = [
   '''mmapula-demo-password-not-a-secret''',
+  # Crockford's base32 alphabet, which the member app's access codes are
+  # drawn from (src/lib/member-access.ts). Public, and not a key: the
+  # generic rule reads any long mixed string as one.
+  '''0123456789ABCDEFGHJKMNPQRSTVWXYZ''',
+  # RFC 8291's published test keys (src/lib/push/rfc8291-vector.ts). Not
+  # ours, and public: the application server's private key, the phone's
+  # private key, and the phone's auth secret from the RFC's Appendix A.
+  '''yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw''',
+  '''q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94''',
+  '''BTBZMqHH6r4Tts7J_aSIgg''',
 ]
+
+# The key scripts/push-keys.ts prints is 43 base64url characters, which no
+# default rule recognises on its own. Written beside its variable's name, it
+# is the one secret that can wake every phone that allowed notifications.
+[[rules]]
+id = "vapid-private-key"
+description = "A Web Push private key written into a file"
+regex = '''VAPID_PRIVATE_KEY\s*[:=]\s*["']?[A-Za-z0-9_-]{43}\b'''

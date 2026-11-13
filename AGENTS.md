@@ -1,6 +1,6 @@
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -85,6 +85,10 @@ building it quietly.
    what this prints.
 
 ---
+
+## Keep going through the phase
+
+When asked to implement, continue, or complete a phase, finish the slice and start the next one in that phase in the same session. Do not stop after a small slice and wait to be told to proceed. Stop to ask only when the phase is finished, or the next step needs a credential, a real external service, or a choice this plan does not settle. Do not invent that service.
 
 ## Rules that hold in code
 
