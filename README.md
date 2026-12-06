@@ -63,7 +63,7 @@ The parlour's staff run the business from a browser or an installed window.
 | **The AI layer's safety checks** | `src/lib/assistant/` | A bounded tool loop, a wording guard on every member answer, and a clearance gate that keeps a model away from real families until it has passed an evaluation |
 | **Measuring before modelling** | `evals/`, `src/lib/follow-up-backtest/`, `src/lib/stats.ts` | Misread rates with Wilson intervals, and a backtest that makes a lapse model earn its place against the office's rule before one is built |
 | **Decisions and threats** | `docs/adr/`, `docs/THREAT-MODEL.md`, `docs/ARCHITECTURE.md` | Ten decision records, each with the check that proves it still holds, and a STRIDE threat model |
-| **CI** | `.github/workflows/ci.yml`, `.githooks/pre-commit`, `.gitleaks.toml` | Secret scan, types, lint, dependency audit, a real Postgres service container |
+| **CI** | `docs/ci-workflows/ci.yml` (the private CI, here to read), `.githooks/pre-commit`, `.gitleaks.toml` | Secret scan, types, lint, dependency audit, a real Postgres service container. The showcase runs its own small workflow: gitleaks and the published tests |
 
 ## Architecture
 
