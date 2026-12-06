@@ -1,4 +1,4 @@
-import type { UserRole } from "@/generated/prisma/client";
+import type { TenantKind, UserRole } from "@/generated/prisma/client";
 import type { RoleArea } from "@/lib/roles";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
 import { lookupSessionForAuth } from "@/lib/auth/lookups";
@@ -111,9 +111,28 @@ export async function requireActor(): Promise<Actor> {
     email: row.email,
     role: row.role,
   };
-  if (actor.role === "OWNER") return actor;
   // Imported here, not at the top: the data layer imports this file.
-  const [{ withTenant }, { roleAreasOf }] = await Promise.all([import("./tenant-context"), import("./dal")]);
+  const [{ withTenant }, { roleAreasOf }, { SECOND_STEP_ROLES, secondStepRequired }] = await Promise.all([
+    import("./tenant-context"),
+    import("./dal"),
+    import("@/lib/auth/second-step"),
+  ]);
+  // In a live parlour an owner or admin has no session without the second
+  // step (src/lib/auth/second-step.ts). Checked on every request, not only
+  // at sign-in, so a session opened before it was required, or kept by
+  // somebody whose step was just reset or moved to a new phone, ends here,
+  // and the next sign-in asks them to set it up.
+  if (SECOND_STEP_ROLES.includes(actor.role)) {
+    const step = await withTenant(actor.tenantId, (tx) =>
+      tx.$queryRaw<{ secondStepSince: Date | null; kind: TenantKind }[]>`
+        SELECT u."secondStepSince", t.kind FROM "User" u JOIN "Tenant" t ON t.id = u."tenantId"
+        WHERE u.id = ${actor.userId}::uuid`,
+    );
+    if (!step[0] || (!step[0].secondStepSince && secondStepRequired(step[0].kind, actor.role))) {
+      throw new SignInNeeded(INVALID_SESSION);
+    }
+  }
+  if (actor.role === "OWNER") return actor;
   return { ...actor, areas: await withTenant(actor.tenantId, (tx) => roleAreasOf(tx, actor)) };
 }
 

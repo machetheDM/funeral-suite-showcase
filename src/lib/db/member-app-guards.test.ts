@@ -269,7 +269,7 @@ describe("the member app's gate", () => {
 });
 
 describe("a message in the member's app", () => {
-  it("refuses an app message with a number, as a demonstration, or about anything but a receipt", async () => {
+  it("refuses an app message with a number, as a demonstration, or about anything but a receipt or a missed month", async () => {
     const standIn = await asApp((tx) =>
       tx.messageStandIn.create({
         data: { tenantId: TENANT_A.id, name: "Worker One", phone: "+27821230001", channel: "SMS" },
@@ -280,9 +280,15 @@ describe("a message in the member's app", () => {
       appMessage({ demonstration: true, standInId: standIn.id }),
       /MemberMessage_app_is_never_a_demonstration/,
     );
+    // A receipt names its premium; a missed-month reminder (16 November
+    // 2026) names none. Neither may pass as the other.
     await assert.rejects(
-      appMessage({ kind: "MISSED_PREMIUM", premiumEventId: null }),
-      /MemberMessage_app_is_a_receipt/,
+      appMessage({ kind: "PREMIUM_RECEIVED", premiumEventId: null }),
+      /MemberMessage_app_is_a_receipt_or_reminder/,
+    );
+    await assert.rejects(
+      appMessage({ kind: "MISSED_PREMIUM" }),
+      /MemberMessage_app_is_a_receipt_or_reminder/,
     );
     // And the same message, with nothing wrong, goes in.
     await appMessage();

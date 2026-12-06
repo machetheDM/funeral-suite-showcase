@@ -496,17 +496,23 @@ export async function phoneState(now: Date = new Date()): Promise<PhoneState> {
  * context exactly as phoneState reads its name. Null when the phone is not
  * enrolled with anybody, or is no longer.
  */
-export type PhoneParlourLook = { theme: string | null; logoSha256: string | null };
+export type PhoneParlourLook = {
+  theme: string | null;
+  logoSha256: string | null;
+  /** Whether the parlour is live: a language not yet checked is offered only where it is not (member-language.ts). */
+  kind: "LIVE" | "DEMO" | "TRIAL" | null;
+};
 
 export async function phoneParlourLook(now: Date = new Date()): Promise<PhoneParlourLook | null> {
   const device = await phoneFromCookie();
   if (!device || phoneEnded(device, now)) return null;
   return withTenant(device.tenantId, async (tx) => {
-    const [page, logo] = await Promise.all([
+    const [page, logo, tenant] = await Promise.all([
       tx.parlourSitePage.findUnique({ where: { tenantId: device.tenantId }, select: { theme: true } }),
       tx.tenantLogo.findUnique({ where: { tenantId: device.tenantId }, select: { sha256: true } }),
+      tx.tenant.findUnique({ where: { id: device.tenantId }, select: { kind: true } }),
     ]);
-    return { theme: page?.theme ?? null, logoSha256: logo?.sha256 ?? null };
+    return { theme: page?.theme ?? null, logoSha256: logo?.sha256 ?? null, kind: tenant?.kind ?? null };
   });
 }
 

@@ -10,8 +10,10 @@ import { makeAuditTrailDal, type AuditTrailDal } from "./audit-trail";
 import { makeCasesDal, type CasesDal } from "./cases";
 import { makeCollectionJobsDal, type CollectionJobsDal } from "./collection-jobs";
 import { makeDocumentsDal, type DocumentsDal } from "./documents";
+import { makeFieldCashDal, type FieldCashDal } from "./field-cash";
 import { makeFollowUpDal, type FollowUpDal } from "./follow-up";
 import { makeInsightsDal, type InsightsDal } from "./insights";
+import { makeMonthEndDal, type MonthEndDal } from "./month-end";
 import { makeIntakeDraftsDal, type IntakeDraftsDal } from "./intake-drafts";
 import { makeMemberAppDal, type MemberAppDal } from "./member-app";
 import { makeMemberRequestsDal, type MemberRequestsDal } from "./member-requests";
@@ -26,9 +28,12 @@ import { makeReviewsDal, type ReviewsDal } from "./reviews";
 import { makeRolesDal, type RolesDal } from "./roles";
 import { makeServiceEventsDal, type ServiceEventsDal } from "./service-events";
 import { makeLogoDal, type LogoDal } from "./logo";
+import { makePaymentSettingsDal, type PaymentSettingsDal } from "./payment-settings";
 import { makeSitePageDal, type SitePageDal } from "./site-page";
+import { makeHelpPagesDal, type HelpPagesDal } from "./help-pages";
 import { makeStaffDal, type StaffDal } from "./staff";
 import { makeStatementsDal, type StatementsDal } from "./statements";
+import { makeBookImportDal, type BookImportDal } from "./book-import";
 import { makeStockItemsDal, type StockItemsDal } from "./stock-items";
 import { makeTenantBrandingDal, type TenantBrandingDal } from "./tenant-branding";
 import { makeTrialDal, type TrialDal } from "./trial";
@@ -115,6 +120,8 @@ export type {
   ReleaseMortuaryInput,
   ServiceEventInput,
 } from "./cases";
+export { COUNT_IN_ROLES } from "./field-cash";
+export type { CollectorWaiting, DoorMember, DoorReceipt, FieldCashLine, HandInRow } from "./field-cash";
 export type { FollowUpScreen, MemberCallLine, MemberCalls } from "./follow-up";
 export { INSIGHTS_ROLES } from "./insights";
 export type { OpenDraft, OpenDraftMessage } from "./intake-drafts";
@@ -132,12 +139,15 @@ export type {
 export type {
   MessageLogRow,
   PlaceOutcome,
+  AppRemindersPreview,
   PushAttemptLine,
   PushClaim,
   PushSkipReason,
   SmsDelivery,
   SmsResult,
   SmsToSend,
+  SmsReceiptsPreview,
+  SmsReceiptPreviewLine,
 } from "./messages";
 export type { MortuaryRegisterEntry } from "./mortuary";
 export type { KnownPlaceView, RunPlaces } from "./places";
@@ -145,6 +155,7 @@ export type { PlanLine } from "./plans";
 export type { DayServiceEvent } from "./service-events";
 export { LetterheadRequiredError } from "./shared";
 export type { StaffInput } from "./staff";
+export type { BookImportWritten } from "./book-import";
 export type { StatementBook, StatementEntry, StatementRecorded, StatementSampleFacts } from "./statements";
 export type { StockItemInput } from "./stock-items";
 export type { TenantBrandingInput } from "./tenant-branding";
@@ -170,6 +181,8 @@ export type Dal = {
   unaudited: TenantClient;
 
   members: MembersDal;
+  /** Premiums collected at members' doors: the receipt screen and the office counting the cash in. */
+  fieldCash: FieldCashDal;
   plans: PlansDal;
   followUp: FollowUpDal;
   cases: CasesDal;
@@ -187,6 +200,7 @@ export type Dal = {
   answers: AnswersDal;
   overview: OverviewDal;
   insights: InsightsDal;
+  monthEnd: MonthEndDal;
   trial: TrialDal;
   messages: MessagesDal;
   intakeDrafts: IntakeDraftsDal;
@@ -200,7 +214,10 @@ export type Dal = {
   tenantBranding: TenantBrandingDal;
   logo: LogoDal;
   sitePage: SitePageDal;
+  helpPages: HelpPagesDal;
+  paymentSettings: PaymentSettingsDal;
   statements: StatementsDal;
+  bookImport: BookImportDal;
   auditTrail: AuditTrailDal;
 };
 
@@ -210,6 +227,7 @@ function build(tx: TenantClient, actor: Actor, context: AccessContext): Dal {
     unaudited: tx,
 
     members: makeMembersDal(tx, actor, context),
+    fieldCash: makeFieldCashDal(tx, actor, context),
     plans: makePlansDal(tx, actor, context),
     followUp: makeFollowUpDal(tx, actor, context),
     cases: makeCasesDal(tx, actor, context),
@@ -227,6 +245,7 @@ function build(tx: TenantClient, actor: Actor, context: AccessContext): Dal {
     answers: makeAnswersDal(tx, actor, context),
     overview: makeOverviewDal(tx, actor, context),
     insights: makeInsightsDal(tx, actor, context),
+    monthEnd: makeMonthEndDal(tx, actor, context),
     trial: makeTrialDal(tx, actor, context),
     messages: makeMessagesDal(tx, actor, context),
     intakeDrafts: makeIntakeDraftsDal(tx, actor, context),
@@ -240,7 +259,10 @@ function build(tx: TenantClient, actor: Actor, context: AccessContext): Dal {
     tenantBranding: makeTenantBrandingDal(tx, actor, context),
     logo: makeLogoDal(tx, actor, context),
     sitePage: makeSitePageDal(tx, actor, context),
+    helpPages: makeHelpPagesDal(tx, actor, context),
+    paymentSettings: makePaymentSettingsDal(tx, actor, context),
     statements: makeStatementsDal(tx, actor, context),
+    bookImport: makeBookImportDal(tx, actor, context),
     auditTrail: makeAuditTrailDal(tx, actor, context),
   };
 }

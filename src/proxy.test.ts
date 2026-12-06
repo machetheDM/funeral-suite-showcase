@@ -47,6 +47,11 @@ describe("proxy is an optimistic cookie check", () => {
     assert.equal(redirectedTo(response), null);
   });
 
+  it("lets the second step at sign-in through when there is no session cookie", () => {
+    assert.equal(redirectedTo(proxy(request("/login/second-step"))), null);
+    assert.equal(redirectedTo(proxy(request("/login/second-step/set-up"))), null);
+  });
+
   it("lets a certificate verify link through when there is no session cookie", () => {
     const response = proxy(request("/verify/abc"));
     assert.equal(redirectedTo(response), null);
@@ -66,6 +71,13 @@ describe("proxy is an optimistic cookie check", () => {
     assert.equal(redirectedTo(proxy(request("/whatsapp/webhook"))), null);
     assert.equal(redirectedTo(proxy(request("/whatsapp/webhook/anything"))), "/login");
     assert.equal(redirectedTo(proxy(request("/whatsapp"))), "/login");
+  });
+
+  it("lets a payment provider's signed notice and the demonstration provider's page through with no cookie, and nothing else under /pay", () => {
+    assert.equal(redirectedTo(proxy(request("/pay/notice/demonstration/11111111-1111-4111-8111-111111111111"))), null);
+    assert.equal(redirectedTo(proxy(request("/pay/demonstration"))), null);
+    assert.equal(redirectedTo(proxy(request("/pay"))), "/login");
+    assert.equal(redirectedTo(proxy(request("/pay/demonstration/anything"))), "/login");
   });
 
   it("lets the install manifest and worker through when there is no session cookie", () => {
@@ -243,5 +255,34 @@ describe("proxy matcher covers app routes and skips static assets", () => {
     assert.equal(matcherHits("http://localhost:3000/_next/image"), false);
     assert.equal(matcherHits("http://localhost:3000/favicon.ico"), false);
     assert.equal(matcherHits("http://localhost:3000/logo.png"), false);
+  });
+});
+
+describe("the script policy proxy hands every page", () => {
+  it("sends a page a policy naming a nonce, and hands the page the same nonce", () => {
+    const response = proxy(request("/login"));
+    const policy = response.headers.get("content-security-policy") ?? "";
+    const nonce = policy.match(/'nonce-([^']+)'/)?.[1];
+    assert.ok(nonce, "the policy names a nonce");
+    // Next carries request-header overrides on the response under this
+    // prefix; it is how the layout's headers() will read the nonce.
+    assert.equal(response.headers.get("x-middleware-request-x-nonce"), nonce);
+    assert.equal(response.headers.get("x-middleware-request-content-security-policy"), policy);
+  });
+
+  it("makes a new nonce for every request", () => {
+    const one = proxy(request("/login")).headers.get("content-security-policy");
+    const two = proxy(request("/login")).headers.get("content-security-policy");
+    assert.notEqual(one, two);
+  });
+
+  it("replaces a nonce a visitor sent in, so nobody chooses the nonce their own script will carry", () => {
+    const sent = new NextRequest(new URL("/login", "http://localhost:3000"), { headers: { "x-nonce": "chosen-by-them" } });
+    const response = proxy(sent);
+    assert.notEqual(response.headers.get("x-middleware-request-x-nonce"), "chosen-by-them");
+  });
+
+  it("gives a member's own pages the policy too", () => {
+    assert.match(proxy(request("/my/sign-in")).headers.get("content-security-policy") ?? "", /'nonce-/);
   });
 });

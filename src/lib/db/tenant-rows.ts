@@ -45,6 +45,12 @@ export const TENANT_DELETE_ORDER: readonly string[] = [
   // A request names the session it was asked in, the person it would take
   // off the cover, and whoever handled it.
   "MemberRequest",
+  // A payment from the app names the session it was started in; what the
+  // provider said of it names the premium it recorded. Both go before the
+  // session and the premium. The switch names who last changed it.
+  "AppPaymentNotice",
+  "AppPayment",
+  "PaymentSettings",
   // A phone enrolled in the parlour names a member and a user. Without
   // these three a reseed of the showcase stops at Member the first time
   // somebody tries the member app on it.
@@ -58,6 +64,7 @@ export const TENANT_DELETE_ORDER: readonly string[] = [
   // The website's own words name whoever last saved them. The website and
   // letterhead themselves name only the parlour.
   "ParlourSitePage",
+  "ParlourHelpPage",
   "ParlourSite",
   "TenantBranding",
   "TenantLogo",
@@ -95,6 +102,9 @@ export const TENANT_DELETE_ORDER: readonly string[] = [
   "Certificate",
   "MemberStatement",
   "PremiumEvent",
+  // A premium names the hand-in that counted it, and a hand-in names two
+  // people, so it goes after the premiums and before the people.
+  "CashHandIn",
   "PremiumChange",
   "Dependant",
   // A trial's scenario tag names its member and the colleague who added it,

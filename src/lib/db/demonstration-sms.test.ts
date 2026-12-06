@@ -353,7 +353,8 @@ describe("a message to a member never leaves", () => {
     ]) {
       await assert.rejects(
         () => withActor(ownerA, purpose, (dal) => dal.unaudited.memberMessage.update({ where: { id: row.id }, data })),
-        /MemberMessage_only_demonstrations_leave/,
+        // Since 17 November a receipt may leave; a reminder still may not.
+        /MemberMessage_only_demonstrations_and_receipts_leave/,
       );
     }
   });

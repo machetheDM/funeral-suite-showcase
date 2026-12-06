@@ -7,6 +7,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { login } from "@/lib/auth/login";
+import { signInFully } from "@/lib/auth/sign-in-for-tests";
 import { hashPassword } from "@/lib/auth/password";
 import { withActor } from "./dal";
 import { AccessDeniedError } from "./authorize";
@@ -66,15 +67,15 @@ describe("changing a password", () => {
       () => withActor(ownerA, purpose, (dal) => dal.account.changePassword("not-the-current", next)),
       /current password/,
     );
-    const signedIn = await login(USER_A.email, current);
+    const signedIn = await signInFully(USER_A.email, current);
     assert.equal(signedIn.actor.userId, USER_A.id);
   });
 
   it("replaces the password and rejects a session from before the change", async () => {
-    const first = await login(USER_A.email, current);
+    const first = await signInFully(USER_A.email, current);
     await withActor(ownerA, purpose, (dal) => dal.account.changePassword(current, next));
     await assert.rejects(() => login(USER_A.email, current));
-    const second = await login(USER_A.email, next);
+    const second = await signInFully(USER_A.email, next);
     assert.equal(second.actor.userId, USER_A.id);
     const sessions = await withActor(ownerA, purpose, (dal) =>
       dal.unaudited.session.findMany({ orderBy: { createdAt: "asc" } }),
@@ -88,7 +89,7 @@ describe("changing a password", () => {
   it("lets the owner set a colleague's password and refuses the other parlour and a driver", async () => {
     await withActor(ownerA, purpose, (dal) => dal.account.setColleaguePassword(DRIVER_A.id, next));
     await assert.rejects(() => login(DRIVER_A.email, current));
-    const signedIn = await login(DRIVER_A.email, next);
+    const signedIn = await signInFully(DRIVER_A.email, next);
     assert.equal(signedIn.actor.userId, DRIVER_A.id);
     await assert.rejects(
       () => withActor(ownerB, purpose, (dal) => dal.account.setColleaguePassword(USER_A.id, next)),

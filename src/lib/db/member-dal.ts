@@ -10,6 +10,7 @@ import type {
   PlanTier,
   PremiumKind,
 } from "@/generated/prisma/client";
+import type { InfoHelpPage, InfoLetterhead, InfoSitePage } from "@/lib/assistant/parlour-info";
 import { databaseRefusal } from "@/lib/refusal";
 import { REQUESTS_SHOWN } from "@/lib/member-requests";
 import { sortPlans } from "@/lib/plans";
@@ -128,6 +129,8 @@ export type MemberInbox = {
     body: string;
     placedAt: Date;
     refundedAfter: boolean;
+    /** A missed-month reminder whose month has a payment recorded since it was placed. */
+    paidAfter: boolean;
   }[];
   letterhead: { legalName: string; phone: string; address: string } | null;
 };
@@ -186,6 +189,19 @@ export type MemberDal = {
   requests(): Promise<MemberRequests>;
   certificate(id: string): Promise<MemberCertificate | null>;
   statement(id: string): Promise<MemberStatementPaper | null>;
+  /**
+   * The parlour's own information for the member's assistant: its
+   * letterhead, its website's words and the help pages its owner wrote.
+   * About the parlour, the same for every member, and nothing about anybody
+   * (src/lib/assistant/parlour-info.ts).
+   */
+  parlourInfo(): Promise<MemberParlourInfo>;
+};
+
+export type MemberParlourInfo = {
+  letterhead: InfoLetterhead | null;
+  site: InfoSitePage | null;
+  help: InfoHelpPage[];
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -320,6 +336,26 @@ function build(tx: TenantClient, member: MemberPrincipal, context: AccessContext
       return { plans: sortPlans(plans), ownPlanId: self?.planId ?? null, letterhead };
     },
 
+    async parlourInfo() {
+      // Tenant-wide reads, like plans(): the policies on these three tables
+      // show the parlour's own rows to every member in it, and no other
+      // parlour's (migration 20261117120000).
+      const letterhead = await tx.tenantBranding.findUnique({
+        where: { tenantId: member.tenantId },
+        select: { legalName: true, phone: true, address: true, email: true, waitingPeriodDays: true },
+      });
+      const site = await tx.parlourSitePage.findUnique({
+        where: { tenantId: member.tenantId },
+        select: { about: true, services: true, hours: true, languages: true, answersDayAndNight: true },
+      });
+      const help = await tx.parlourHelpPage.findMany({
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, title: true, body: true },
+      });
+      await recordAsMember(tx, member, context, "READ", "ParlourHelpPage", null, { pages: help.length });
+      return { letterhead, site, help };
+    },
+
     async inbox() {
       const items = await tx.memberInboxItem.findMany({
         where: { memberId: member.memberId },
@@ -328,13 +364,18 @@ function build(tx: TenantClient, member: MemberPrincipal, context: AccessContext
         select: { id: true, kind: true, period: true, body: true, placedAt: true },
       });
       const periods = [...new Set(items.map((item) => item.period))];
-      const refunds =
+      const later =
         periods.length === 0
           ? []
           : await tx.premiumEvent.findMany({
-              where: { memberId: member.memberId, kind: "REFUNDED", period: { in: periods } },
-              select: { period: true, createdAt: true },
+              where: { memberId: member.memberId, kind: { in: ["REFUNDED", "RECEIVED"] }, period: { in: periods } },
+              select: { kind: true, period: true, createdAt: true },
             });
+      const after = (kind: "REFUNDED" | "RECEIVED", item: { period: string; placedAt: Date }) =>
+        later.some(
+          (event) =>
+            event.kind === kind && event.period === item.period && event.createdAt.getTime() > item.placedAt.getTime(),
+        );
       const letterhead = await tx.tenantBranding.findUnique({
         where: { tenantId: member.tenantId },
         select: { legalName: true, phone: true, address: true },
@@ -345,9 +386,11 @@ function build(tx: TenantClient, member: MemberPrincipal, context: AccessContext
           ...item,
           // Only a refund recorded after the receipt was placed: the
           // receipt said what was true when it was written, and stays so.
-          refundedAfter: refunds.some(
-            (refund) => refund.period === item.period && refund.createdAt.getTime() > item.placedAt.getTime(),
-          ),
+          refundedAfter: item.kind === "PREMIUM_RECEIVED" && after("REFUNDED", item),
+          // And under a missed-month reminder, a payment for that month
+          // recorded since: the reminder stays as it was placed, and the
+          // member is not left reading it as still true.
+          paidAfter: item.kind === "MISSED_PREMIUM" && after("RECEIVED", item),
         })),
         letterhead,
       };

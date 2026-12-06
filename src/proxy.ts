@@ -3,6 +3,26 @@ import { MEMBER_SESSION_COOKIE, SESSION_COOKIE } from "@/lib/auth/cookie";
 import { staffSignInFor } from "@/lib/field/sign-in";
 import { memberSignInFor } from "@/lib/member-access";
 import { officeHostsFrom, routeForHost, SITE_HEADER } from "@/lib/parlour-site";
+import { newNonce, NONCE_HEADER, pagePolicy } from "@/lib/security-headers";
+
+/**
+ * Every request that reaches a page gets a fresh nonce and the script
+ * policy that names it, on the way in (Next reads the nonce from the
+ * request's policy and puts it on its own scripts; the layout reads
+ * NONCE_HEADER for ours, so one a visitor sent in is always replaced) and
+ * on the way out (the browser enforces it).
+ * src/lib/security-headers.ts says what that stops. A redirect carries no
+ * page, so it needs neither.
+ */
+function passOn(headers: Headers, answer: (init: { request: { headers: Headers } }) => NextResponse): NextResponse {
+  const nonce = newNonce();
+  const policy = pagePolicy(nonce, process.env.NODE_ENV === "development");
+  headers.set(NONCE_HEADER, nonce);
+  headers.set("content-security-policy", policy);
+  const response = answer({ request: { headers } });
+  response.headers.set("content-security-policy", policy);
+  return response;
+}
 
 /**
  * Optimistic cookie check only.
@@ -42,9 +62,9 @@ export function proxy(request: NextRequest) {
     // fresh request, which arrives as the office and is sent to /login. The
     // image listens on 0.0.0.0 and they match. `next start -H 127.0.0.1`
     // does not, so check this locally with -H 0.0.0.0.
-    return NextResponse.rewrite(new URL(route.rewrite, request.url), { request: { headers } });
+    return passOn(headers, (init) => NextResponse.rewrite(new URL(route.rewrite, request.url), init));
   }
-  if (route.kind === "asset") return NextResponse.next();
+  if (route.kind === "asset") return passOn(new Headers(request.headers), (init) => NextResponse.next(init));
   if (route.kind === "to-office") return NextResponse.redirect(route.url);
   if (route.kind === "to-front") return NextResponse.redirect(route.url);
 
@@ -81,11 +101,13 @@ export function proxy(request: NextRequest) {
       // into /my.
       return NextResponse.redirect(new URL(memberSignInFor(pathname), request.url));
     }
-    return NextResponse.next({ request: { headers } });
+    return passOn(headers, (init) => NextResponse.next(init));
   }
 
   const hasSession = request.cookies.has(SESSION_COOKIE);
-  const isLogin = pathname === "/login";
+  // The second step's page is part of signing in: it is reached with the
+  // half cookie (src/lib/auth/second-step.ts), never with a session.
+  const isLogin = pathname === "/login" || pathname === "/login/second-step" || pathname === "/login/second-step/set-up";
   // The QR on a certificate is read by someone who has the paper and no
   // account. Letting that path through is still a cookie check, not a
   // decision about what the paper says — the lookup returns one snapshot.
@@ -110,13 +132,18 @@ export function proxy(request: NextRequest) {
   // the body, checked by the route itself before anything is read
   // (src/app/whatsapp/webhook/route.ts); this is still only a cookie check.
   const isWhatsAppWebhook = pathname === "/whatsapp/webhook";
+  // A payment provider has no account either: its notice is signed over
+  // the body and checked by the route (src/lib/payments/notice.ts). The
+  // demonstration provider's page stands where a real provider's own page
+  // would, off our sign-in, and opens only with a checkout signed here.
+  const isPaymentProvider = pathname.startsWith("/pay/notice/") || pathname === "/pay/demonstration";
 
-  if (!hasSession && !isLogin && !isVerify && !isTribute && !isInstallFile && !isHealthCheck && !isWhatsAppWebhook) {
+  if (!hasSession && !isLogin && !isVerify && !isTribute && !isInstallFile && !isHealthCheck && !isWhatsAppWebhook && !isPaymentProvider) {
     // The tablet's run comes back to the run once signed in. Nothing the
     // request carries decides that: staffSignInFor knows one page.
     return NextResponse.redirect(new URL(staffSignInFor(pathname), request.url));
   }
-  return NextResponse.next({ request: { headers } });
+  return passOn(headers, (init) => NextResponse.next(init));
 }
 
 export const config = {

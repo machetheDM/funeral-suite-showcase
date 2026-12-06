@@ -8,6 +8,8 @@ export type MessageSetup = {
   reminderDay: number;
   howToPay: string | null;
   holdDaysAfterClaim: number;
+  /** When the owner switched SMS receipts to members on; null while off. LIVE parlours only. */
+  smsReceiptsOnAt: Date | null;
   /** Only the kinds a person has saved wording for. */
   templates: Partial<Record<MessageKindName, { id: string; body: string; approvedAt: Date }>>;
   /** Active stand-ins, in the order they were added. */

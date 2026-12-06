@@ -31,6 +31,9 @@ regexes = [
   '''yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw''',
   '''q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94''',
   '''BTBZMqHH6r4Tts7J_aSIgg''',
+  # RFC 6238's published SHA-1 test seed, "12345678901234567890", in the
+  # base32 an authenticator app reads (src/lib/auth/totp.test.ts). Public.
+  '''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''',
 ]
 
 # The key scripts/push-keys.ts prints is 43 base64url characters, which no

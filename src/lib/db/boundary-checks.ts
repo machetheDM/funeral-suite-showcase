@@ -41,6 +41,19 @@ export type BoundaryCheck = {
  */
 export const EXEMPT = new Set(["_prisma_migrations"]);
 
+/**
+ * Tables that belong to no parlour, each held to an exact shape instead of
+ * a tenant policy. One so far: the sign-in count by address, which has to
+ * count an attempt before anybody is looked up (migration 20261117120000
+ * says why). Every column it may have and every grant app_user may hold on
+ * it are listed; the "outside-tenants" check below reports anything else,
+ * so a tenantId, a name or an UPDATE added here later fails the build
+ * rather than quietly opening a table to every parlour.
+ */
+export const OUTSIDE_TENANTS: Readonly<Record<string, { columns: readonly string[]; appUser: readonly string[] }>> = {
+  SignInAttempt: { columns: ["addressKey", "at", "door", "id"], appUser: ["DELETE", "INSERT", "SELECT"] },
+};
+
 /** Keyed on its own id rather than a tenantId column. */
 export const KEYED_ON_ID = new Set(["Tenant"]);
 
@@ -62,7 +75,7 @@ export async function businessTables(q: Query): Promise<TableRow[]> {
     WHERE n.nspname = 'public' AND c.relkind = 'r'
     ORDER BY c.relname
   `);
-  return (rows as unknown as TableRow[]).filter((t) => !EXEMPT.has(t.name));
+  return (rows as unknown as TableRow[]).filter((t) => !EXEMPT.has(t.name) && !(t.name in OUTSIDE_TENANTS));
 }
 
 type PolicyRow = {
@@ -164,6 +177,8 @@ export const MEMBER_GRANTS: Readonly<Record<string, readonly string[]>> = {
   MemberInboxItem: ["SELECT"],
   MemberRequest: ["SELECT"],
   MemberStatement: ["SELECT"],
+  ParlourHelpPage: ["SELECT"],
+  ParlourSitePage: ["SELECT"],
   PremiumChange: ["SELECT"],
   PremiumEvent: ["SELECT"],
   Plan: ["SELECT"],
@@ -174,9 +189,12 @@ export const MEMBER_GRANTS: Readonly<Record<string, readonly string[]>> = {
  * Of those, the ones that are about the parlour and not about a person.
  * tenant_isolation alone scopes them. Every other table app_member holds
  * anything on must also bind it to one member. A plan is the parlour's own
- * offer, the same for every member (migration 20261008150000).
+ * offer, the same for every member (migration 20261008150000). The
+ * parlour's help pages and its website's words are the parlour's own
+ * information, written by the owner and already public on its website
+ * (migration 20261117120000).
  */
-export const MEMBER_TENANT_WIDE = new Set(["Plan", "TenantBranding"]);
+export const MEMBER_TENANT_WIDE = new Set(["ParlourHelpPage", "ParlourSitePage", "Plan", "TenantBranding"]);
 
 /**
  * The columns app_member may read of a table it holds no table-wide grant
@@ -629,6 +647,26 @@ export const COLD_ROOM_APP_USER_MAY_NOT: readonly { table: string; privilege: "U
   { table: "MortuaryStay", privilege: "DELETE" },
 ];
 
+/**
+ * Money collected at a door and the receipts that go to members' phones
+ * (migration 20261117120000): a recorded premium takes one change only, the
+ * hand-in that counted it; a hand-in adds up and is never rewritten; a
+ * receipt goes only to the number a member gave, with their agreement, in a
+ * live parlour whose owner switched receipts on.
+ */
+export const FIELD_CASH_AND_RECEIPT_GUARDS: readonly { table: string; trigger: string }[] = [
+  { table: "PremiumEvent", trigger: "PremiumEvent_guard" },
+  { table: "CashHandIn", trigger: "CashHandIn_guard" },
+  { table: "CashHandIn", trigger: "CashHandIn_adds_up" },
+  { table: "MessageSettings", trigger: "MessageSettings_sms_receipts_switch" },
+  { table: "MemberMessage", trigger: "MemberMessage_receipt_sms_guard" },
+];
+
+export const FIELD_CASH_APP_USER_MAY_NOT: readonly { table: string; privilege: "UPDATE" | "DELETE" }[] = [
+  { table: "CashHandIn", privilege: "UPDATE" },
+  { table: "CashHandIn", privilege: "DELETE" },
+];
+
 export type GuardRow = { trigger_name: string; enabled: string };
 
 /**
@@ -723,6 +761,61 @@ export function claimColumnProblems(rows: readonly ColumnPrivilegeRow[], tableWi
 }
 
 export const boundaryChecks: BoundaryCheck[] = [
+  {
+    id: "outside-tenants",
+    name: "holds each table outside every parlour to its exact columns and grants",
+    consequence:
+      "a table no tenant policy covers would be read and written by every parlour at once, so anything beyond its listed columns and grants is a leak",
+    async offenders(q) {
+      const bad: string[] = [];
+      for (const [table, shape] of Object.entries(OUTSIDE_TENANTS)) {
+        const columns = await q(
+          `SELECT a.attname::text AS name
+           FROM pg_attribute a
+           JOIN pg_class c ON c.oid = a.attrelid
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relname = $1 AND a.attnum > 0 AND NOT a.attisdropped
+           ORDER BY 1`,
+          [table],
+        );
+        const have = columns.rows.map((r) => r.name as string);
+        if (have.length === 0) continue;
+        for (const column of have) if (!shape.columns.includes(column)) bad.push(`${table}.${column}: not a column this table may have`);
+        const grants = await q(
+          `SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END AS grantee,
+                  array_agg(DISTINCT a.privilege_type::text ORDER BY a.privilege_type::text) AS privileges
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           CROSS JOIN LATERAL aclexplode(c.relacl) AS a
+           WHERE n.nspname = 'public' AND c.relname = $1 AND a.grantee <> c.relowner
+           GROUP BY 1`,
+          [table],
+        );
+        for (const row of grants.rows) {
+          const privileges = (row.privileges as string[]).join(",");
+          if (row.grantee === "app_user" && privileges === shape.appUser.join(",")) continue;
+          bad.push(`${table}: ${row.grantee} holds ${privileges}`);
+        }
+        const columnGrants = await q(
+          `SELECT att.attname::text AS name
+           FROM pg_attribute att
+           JOIN pg_class c ON c.oid = att.attrelid
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relname = $1 AND att.attacl IS NOT NULL`,
+          [table],
+        );
+        for (const row of columnGrants.rows) bad.push(`${table}.${row.name as string}: a column grant`);
+        const owner = await q(
+          `SELECT pg_get_userbyid(c.relowner)::text AS owner FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = $1`,
+          [table],
+        );
+        if (owner.rows[0]?.owner !== "app_migrator") bad.push(`${table} owned by ${owner.rows[0]?.owner as string}`);
+      }
+      return bad;
+    },
+  },
+
   {
     id: "rls-enabled",
     name: "has row-level security enabled",
@@ -1066,6 +1159,16 @@ export const boundaryChecks: BoundaryCheck[] = [
       "a premium could be typed over and every past month re-rated, so a member who paid in full reads as lapsed; or a change could be edited until nobody can say what a month owed",
     async offenders(q) {
       return guardOffenders(q, PREMIUM_CHANGE_GUARDS, PREMIUM_CHANGE_APP_USER_MAY_NOT);
+    },
+  },
+
+  {
+    id: "field-cash-and-receipt-guards",
+    name: "that holds cash collected at a door and members' SMS receipts keeps a premium as recorded, a hand-in as counted, and a receipt to the member's own number",
+    consequence:
+      "a premium could be edited after the member was handed a receipt for it, cash could be counted in by the person who collected it or made to add up to anything, or a receipt could go to a number the member never gave",
+    async offenders(q) {
+      return guardOffenders(q, FIELD_CASH_AND_RECEIPT_GUARDS, FIELD_CASH_APP_USER_MAY_NOT);
     },
   },
 

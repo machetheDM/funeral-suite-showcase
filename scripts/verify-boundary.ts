@@ -415,6 +415,24 @@ const BREAKS: Break[] = [
     expect: { check: "premium-change-guards", offender: "PremiumChange: app_user may UPDATE" },
   },
   {
+    name: "a premium edited after the member was handed its receipt",
+    motive: "the collector typed R105 for R150 at the door and fixing the row looked simplest",
+    sql: [`DROP TRIGGER "PremiumEvent_guard" ON "PremiumEvent"`],
+    expect: { check: "field-cash-and-receipt-guards", offender: "PremiumEvent_guard" },
+  },
+  {
+    name: "the application being allowed to edit a hand-in",
+    motive: "the count was R40 short on Friday and the cash turned up on Monday",
+    sql: [`GRANT UPDATE ON "CashHandIn" TO app_user`],
+    expect: { check: "field-cash-and-receipt-guards", offender: "CashHandIn: app_user may UPDATE" },
+  },
+  {
+    name: "a receipt sent to whatever number was on the message",
+    motive: "the member gave a new number at the door and waiting for the office felt slow",
+    sql: [`ALTER TABLE "MemberMessage" DISABLE TRIGGER "MemberMessage_receipt_sms_guard"`],
+    expect: { check: "field-cash-and-receipt-guards", offender: "MemberMessage_receipt_sms_guard" },
+  },
+  {
     name: "a paper ticked on a claim after it was decided",
     motive: "the death certificate came in a week after the approval and the file looked incomplete",
     sql: [`DROP TRIGGER "ClaimPaper_while_open" ON "ClaimPaper"`],
@@ -455,6 +473,28 @@ const BREAKS: Break[] = [
     motive: "the whole office wanted to see the demonstration message arrive on their own phones",
     sql: [`DROP TRIGGER "MessageStandIn_at_most_five" ON "MessageStandIn"`],
     expect: { check: "member-app-guards", offender: "MessageStandIn_at_most_five" },
+  },
+
+  // The one table outside every parlour: the sign-in count by address
+  // (migration 20261117120000). It has no tenant policy, so its shape is
+  // the whole of its protection.
+  {
+    name: "a parlour's id being added to the sign-in count",
+    motive: "somebody wanted to see which parlour a run of failed sign-ins was aimed at",
+    sql: [`ALTER TABLE "SignInAttempt" ADD COLUMN "tenantId" uuid`],
+    expect: { check: "outside-tenants", offender: "SignInAttempt.tenantId" },
+  },
+  {
+    name: "the application being allowed to change a counted attempt",
+    motive: "a locked-out office asked to be let back in early, and an UPDATE looked quicker than waiting",
+    sql: [`GRANT UPDATE ON "SignInAttempt" TO app_user`],
+    expect: { check: "outside-tenants", offender: "SignInAttempt: app_user holds DELETE,INSERT,SELECT,UPDATE" },
+  },
+  {
+    name: "the sign-in count being granted to the member role",
+    motive: "the member app wanted to show a phone how many tries it had left",
+    sql: [`GRANT SELECT ON "SignInAttempt" TO app_member`],
+    expect: { check: "outside-tenants", offender: "SignInAttempt: app_member holds SELECT" },
   },
 ];
 

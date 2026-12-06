@@ -10,11 +10,10 @@
  * WHAT IT DOES NOT DO
  *
  * It does not slow a guess at an email that is on no parlour's book. An
- * unknown email has no tenant, the trail is tenant-scoped, and a table of
- * attempts outside every tenant is exactly the kind of exception the
- * boundary exists to refuse. That is counted per connecting address
- * instead, in memory (address-limit.ts), and docs/THREAT-MODEL.md §10
- * names what is left.
+ * unknown email has no tenant and the trail is tenant-scoped. That is
+ * counted per connecting address instead (address-limit.ts), in the one
+ * table outside every tenant, which the boundary checks hold to an exact
+ * shape so it cannot become a way round them.
  *
  * It can be used against a known person: five wrong guesses at the owner's
  * address hold the owner out for fifteen minutes. That is the trade every

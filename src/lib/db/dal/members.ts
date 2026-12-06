@@ -258,6 +258,12 @@ export type RecordPremiumInput = {
   /** "YYYY-MM", a parlour calendar month. */
   period: string;
   method: PaymentMethod;
+  /**
+   * Cash taken at the member's door by the person recording it. It stays
+   * theirs to account for until somebody else in the office counts it in
+   * (dal.fieldCash.countIn). Only cash received; a refund is the office's.
+   */
+  inField?: boolean;
 };
 
 /**
@@ -651,6 +657,9 @@ export function makeMembersDal(tx: TenantClient, actor: Actor, context: AccessCo
       if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
         throw new Refusal("Premium amount must be a positive number of cents.");
       }
+      if (input.inField && (input.kind !== "RECEIVED" || input.method !== "CASH")) {
+        throw new Refusal("Money collected at a member's door is cash received. A refund is made at the office.");
+      }
       const member = await tx.member.findUnique({
         where: { id: memberId },
         select: { id: true, fullName: true },
@@ -677,11 +686,13 @@ export function makeMembersDal(tx: TenantClient, actor: Actor, context: AccessCo
           period: input.period,
           method: input.method,
           recordedByUserId: actor.userId,
+          collectedInField: input.inField === true,
         },
       });
       await record(tx, actor, context, "CREATE", "PremiumEvent", row.id, {
         period: input.period,
         kind: input.kind,
+        ...(input.inField ? { inField: true } : {}),
       });
       if (input.kind === "RECEIVED") {
         await writeReceiptMessage(tx, actor, context, row, member.fullName);

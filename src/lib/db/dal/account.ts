@@ -1,5 +1,16 @@
 import { Prisma, type UserRole } from "@/generated/prisma/client";
 import { hashPassword, passwordProblem, verifyPassword } from "@/lib/auth/password";
+import {
+  hashRecoveryCode,
+  newRecoveryCodes,
+  openSecret,
+  recoveryCodeShape,
+  SECOND_STEP_NOT_ON_DEMO,
+  SECOND_STEP_ROLES,
+  secondStepRequired,
+  SECOND_STEP_WRONG,
+} from "@/lib/auth/second-step";
+import { matchingStep } from "@/lib/auth/totp";
 import { parlourMonthBounds, type MoneyRow } from "@/lib/money-export";
 import {
   EXPORTED_COLUMNS,
@@ -34,8 +45,42 @@ export type AccountDal = {
       disabledAt: Date | null;
       exampleOnly: boolean;
       parlourRole: { id: string; name: string } | null;
+      secondStepSince: Date | null;
     }>
   >;
+  /**
+   * The signed-in person's own second step at sign-in: whether it is
+   * offered to them (owner and admin), whether it is on, and how many
+   * recovery codes are left. Never the secret.
+   */
+  secondStep(): Promise<{
+    offered: boolean;
+    /** An owner or admin in a live parlour: they cannot sign in without it (second-step.ts). */
+    required: boolean;
+    demo: boolean;
+    parlour: string;
+    since: Date | null;
+    recoveryLeft: number;
+  }>;
+  /**
+   * Turns it on, once a code from the app proves the app holds the secret.
+   * `sealed` is the secret the page made for this person and carried
+   * through the form (second-step.ts). Returns the recovery codes, shown
+   * once and never again.
+   */
+  turnOnSecondStep(sealed: string, code: string, now?: Date): Promise<string[]>;
+  /**
+   * Turns their own off, with a current code or a recovery code. In a live
+   * parlour this is how it moves to a new phone: their next sign-in asks
+   * them to set it up again, and the Account page offers that at once.
+   */
+  turnOffSecondStep(code: string, now?: Date): Promise<void>;
+  /**
+   * Owner only: turns a colleague's off, for an admin whose phone is lost.
+   * In a live parlour they set it up again at their next sign-in; in a
+   * trial they sign in with their password alone until they do.
+   */
+  resetColleagueSecondStep(userId: string): Promise<void>;
   /**
    * Owner adds a person who can sign in. Either a role the owner made
    * (`roleId`: they sign in at its level and open what it ticks) or a
@@ -110,9 +155,82 @@ export function makeAccountDal(tx: TenantClient, actor: Actor, context: AccessCo
           disabledAt: true,
           exampleOnly: true,
           parlourRole: { select: { id: true, name: true } },
+          secondStepSince: true,
         },
         orderBy: { name: "asc" },
       });
+    },
+    async secondStep() {
+      await assertRole(actor, context, COLLECTION_ROLES, "User", actor.userId);
+      const [user, tenant] = await Promise.all([
+        tx.user.findUnique({ where: { id: actor.userId }, select: { secondStepSince: true, secondStepRecovery: true } }),
+        tx.tenant.findUnique({ where: { id: actor.tenantId }, select: { kind: true, name: true } }),
+      ]);
+      return {
+        offered: SECOND_STEP_ROLES.includes(actor.role),
+        required: tenant ? secondStepRequired(tenant.kind, actor.role) : false,
+        demo: tenant?.kind === "DEMO",
+        parlour: tenant?.name ?? "",
+        since: user?.secondStepSince ?? null,
+        recoveryLeft: user?.secondStepRecovery.length ?? 0,
+      };
+    },
+    async turnOnSecondStep(sealed, code, now = new Date()) {
+      await assertRole(actor, context, SECOND_STEP_ROLES, "User", actor.userId);
+      const tenant = await tx.tenant.findUnique({ where: { id: actor.tenantId }, select: { kind: true } });
+      if (tenant?.kind === "DEMO") throw new Refusal(SECOND_STEP_NOT_ON_DEMO);
+      const user = await tx.user.findUnique({ where: { id: actor.userId }, select: { secondStepSince: true } });
+      if (user?.secondStepSince) throw new Refusal("The second step is already on. Turn it off first to move it to a new phone.");
+      // The seal is bound to this person's id: a secret made for somebody
+      // else does not open here.
+      const secretBase32 = openSecret(actor.userId, sealed);
+      if (!secretBase32) throw new Refusal("That set-up has expired. Start again.");
+      const step = matchingStep(secretBase32, code, now, null);
+      if (step === null) throw new Refusal("That code is not right. Type the six digits the app shows now.");
+      const codes = newRecoveryCodes();
+      await tx.user.update({
+        where: { id: actor.userId },
+        data: {
+          secondStepSecret: sealed,
+          secondStepSince: now,
+          secondStepLastStep: BigInt(step),
+          secondStepRecovery: codes.map(hashRecoveryCode),
+        },
+      });
+      await record(tx, actor, context, "UPDATE", "User", actor.userId, { secondStep: "on" });
+      return codes;
+    },
+    async turnOffSecondStep(code, now = new Date()) {
+      await assertRole(actor, context, COLLECTION_ROLES, "User", actor.userId);
+      const user = await tx.user.findUnique({
+        where: { id: actor.userId },
+        select: { secondStepSecret: true, secondStepLastStep: true, secondStepRecovery: true },
+      });
+      if (!user?.secondStepSecret) throw new Refusal("The second step is already off.");
+      const shape = recoveryCodeShape(code);
+      const secretBase32 = openSecret(actor.userId, user.secondStepSecret);
+      const last = user.secondStepLastStep === null ? null : Number(user.secondStepLastStep);
+      const proved = shape
+        ? user.secondStepRecovery.includes(hashRecoveryCode(shape))
+        : secretBase32 !== null && matchingStep(secretBase32, code, now, last) !== null;
+      if (!proved) throw new Refusal(SECOND_STEP_WRONG);
+      await tx.user.update({
+        where: { id: actor.userId },
+        data: { secondStepSecret: null, secondStepSince: null, secondStepLastStep: null, secondStepRecovery: [] },
+      });
+      await record(tx, actor, context, "UPDATE", "User", actor.userId, { secondStep: "off" });
+    },
+    async resetColleagueSecondStep(userId) {
+      await assertRole(actor, context, ["OWNER"], "User", userId);
+      if (userId === actor.userId) throw new Refusal("Turn your own off with a code from your app or a recovery code.");
+      const user = await tx.user.findUnique({ where: { id: userId }, select: { secondStepSince: true } });
+      if (!user) throw new Refusal("That person is not in this parlour.");
+      if (!user.secondStepSince) throw new Refusal("Their second step is already off.");
+      await tx.user.update({
+        where: { id: userId },
+        data: { secondStepSecret: null, secondStepSince: null, secondStepLastStep: null, secondStepRecovery: [] },
+      });
+      await record(tx, actor, context, "UPDATE", "User", userId, { secondStep: "reset" });
     },
     async setColleaguePassword(userId, nextPassword) {
       await assertRole(actor, context, ["OWNER"], "User", userId);

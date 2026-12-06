@@ -25,13 +25,16 @@ import {
   type MessageKindName,
   type MessageModeName,
   type ReminderLine,
+  appReminderBody,
+  type AppReminderLine,
 } from "@/lib/member-messages";
 import { appWordingProblems } from "@/lib/member-wording-rules";
 import { parlourDayBounds, parlourDayOf } from "@/lib/parlour-time";
 import { PUSH_PER_PHONE_DAILY } from "@/lib/push/config";
 import { WAKE_HOURS, inWakeHours, type WakeHours } from "@/lib/push/hours";
 import type { PushResult, PushTarget } from "@/lib/push/send";
-import { Refusal } from "@/lib/refusal";
+import { Refusal, databaseRefusal } from "@/lib/refusal";
+import { bulkSmsConfig } from "@/lib/sms/bulksms";
 import type { Actor } from "../actor";
 import { BOOK_ROLES } from "../authorize";
 import { FAMILY_CASES, withFamilyCases } from "../family-cases";
@@ -104,6 +107,23 @@ export type MessagesDal = {
     dailyLimit: number,
     trialLimit: number,
   ): Promise<{ taken: SmsToSend[]; overLimit: number }>;
+  /**
+   * Takes the members' own SMS receipts that are waiting, in a LIVE parlour
+   * whose owner switched them on, up to what is left of today's limit, and
+   * marks them SENDING. As takeDemonstrationSms: the caller sends after this
+   * commits. The database asks again, row by row, whether each may go
+   * (app_member_receipt_sms_guard); one it refuses stays WAITING and is
+   * reported, never sent.
+   */
+  takeReceiptSms(dailyLimit: number): Promise<{ taken: SmsToSend[]; overLimit: number; refused: number }>;
+  /**
+   * The owner's preview before SMS receipts go to members: the last
+   * premiums received, and for each what would have been sent and to which
+   * number, or why nothing would. Reads only.
+   */
+  smsReceiptsPreview(): Promise<SmsReceiptsPreview>;
+  /** The owner switches SMS receipts to members on or off. On is refused outside a LIVE parlour. */
+  switchSmsReceipts(on: boolean): Promise<void>;
   /** What BulkSMS said about each message taken. */
   recordSmsResults(results: readonly SmsResult[]): Promise<void>;
   /**
@@ -115,6 +135,21 @@ export type MessagesDal = {
    * it is the member's own record, read on a phone they set up.
    */
   placeReceiptInApp(premiumEventId: string): Promise<PlaceOutcome>;
+  /**
+   * The preview of a missed month in members' own apps: each member with a
+   * phone set up who owes `period`, and whether the reminder would be
+   * placed, held for a person (and why), or is there already. Reads only.
+   */
+  appReminders(period: string): Promise<AppRemindersPreview>;
+  /**
+   * Places the parlour's approved reminder for `period` in the app of each
+   * member the preview would place it for, asking every question again
+   * now rather than trusting the preview. A held family gets a HELD
+   * message and nothing in their app. Never wakes a phone. Refused while
+   * the app is closed, for a month that has not ended, and with no
+   * approved reminder wording.
+   */
+  placeRemindersInApp(period: string): Promise<{ placed: number; held: number; already: number }>;
   /**
    * The permissions that may be woken for this inbox item: live, on a
    * live phone, of the member it was placed for. Ids only; the address is
@@ -159,6 +194,14 @@ export type PlaceOutcome =
   | { outcome: "HELD"; messageId: string; reason: HoldReason }
   | { outcome: "CLOSED" | "NOT_A_RECEIPT" | "NO_PHONE" | "NO_TEMPLATE" | "ALREADY" };
 
+export type AppRemindersPreview = {
+  lines: AppReminderLine[];
+  /** The reminder as the app would show it, before a name or a month is filled in. Null with no approved wording. */
+  appWording: string | null;
+  /** Null when the month can be placed; otherwise one sentence saying why not. */
+  refused: string | null;
+};
+
 /**
  * Why a phone was not woken for a receipt. Each is written on a SKIPPED
  * attempt, and the receipt is never sent later. CHANGED: the application's
@@ -186,6 +229,31 @@ export type PushClaim =
   | { outcome: "NONE" };
 
 /** A demonstration SMS taken by the sender: who it goes to and what it says. */
+export type SmsReceiptPreviewLine = {
+  premiumEventId: string;
+  receiptNo: number | null;
+  memberId: string;
+  fullName: string;
+  membershipNo: string;
+  period: string;
+  amountCents: number;
+  recordedAt: Date;
+} & (
+  | { outcome: "SEND"; toPhone: string; body: string }
+  | { outcome: "HELD"; reason: HoldReason; toPhone: string; body: string }
+  | { outcome: "NONE"; reason: "NO_NUMBER" | "NO_CONSENT" | "STOPPED" }
+);
+
+export type SmsReceiptsPreview = {
+  /** Null when receipts can be switched on; otherwise why not, in words. */
+  refused: string | null;
+  onAt: Date | null;
+  /** Members a receipt would reach now: a number for their cover, SMS agreed, no stop. */
+  reachable: number;
+  members: number;
+  lines: SmsReceiptPreviewLine[];
+};
+
 export type SmsToSend = { id: string; toPhone: string; body: string };
 
 export type SmsResult = { id: string } & (
@@ -256,6 +324,92 @@ function sha256hex(text: string): string {
 }
 
 export function makeMessagesDal(tx: TenantClient, actor: Actor, context: AccessContext): MessagesDal {
+  /**
+   * Who would be told in their own app that `period` shows no payment, and
+   * what would happen to each. The month must have ended in the parlour's
+   * own time; only members with a phone set up now are listed, because a
+   * reminder placed where nobody can read it is a row, not a reminder. Who
+   * owes, and how much, is reminderPlan's answer, the same the SMS
+   * reminders use. Whether the family is held is asked of the database, as
+   * for a receipt, so the guard and this cannot disagree; the SMS reasons
+   * (no number, no consent to SMS or WhatsApp) are not this channel's.
+   */
+  async function appReminderPreview(period: string): Promise<AppRemindersPreview> {
+    const empty = (refused: string, appWording: string | null = null): AppRemindersPreview => ({
+      lines: [],
+      appWording,
+      refused,
+    });
+    if (!isPremiumPeriod(period)) return empty("Choose the month the reminders are for.");
+    if (period >= parlourDayOf(new Date()).slice(0, 7)) {
+      return empty("A month is missed only once it has ended. Choose last month or before.");
+    }
+    if (!(await memberAppOpen(tx, actor.tenantId))) {
+      return empty("The member app is open only in a demonstration or trial parlour. Nothing is placed in it here.");
+    }
+    const setup = await loadMessageSetup(tx, actor);
+    const template = setup.templates.MISSED_PREMIUM;
+    if (!template) return empty("Nobody has approved the reminder's wording yet. Save it first.");
+    const appWording = appReminderBody(template.body);
+    const wordingHeld = appWordingProblems(appWording, setup.howToPay).length > 0;
+
+    const now = new Date();
+    const phones = await tx.memberDevice.findMany({
+      where: { revokedAt: null, expiresAt: { gt: now } },
+      select: { memberId: true },
+      distinct: ["memberId"],
+    });
+    const members = await tx.member.findMany({
+      where: { id: { in: phones.map((phone) => phone.memberId) } },
+      orderBy: { fullName: "asc" },
+      select: {
+        id: true,
+        fullName: true,
+        membershipNo: true,
+        monthlyPremiumCents: true,
+        createdAt: true,
+        messagePhone: true,
+        smsConsent: true,
+        whatsappConsent: true,
+        messagesStoppedAt: true,
+        premiumChanges: PREMIUM_STEPS,
+        premiums: { where: { period }, select: { kind: true, amountCents: true, period: true } },
+        ...FAMILY_CASES,
+      },
+    });
+    const owing = reminderPlan({
+      members: members.map(withFamilyCases),
+      period,
+      now,
+      holdDaysAfterClaim: setup.holdDaysAfterClaim,
+    });
+    const done = new Set(
+      (
+        await tx.memberMessage.findMany({
+          where: { channel: "APP", kind: "MISSED_PREMIUM", period },
+          select: { memberId: true },
+        })
+      ).map((row) => row.memberId),
+    );
+    const lines: AppReminderLine[] = [];
+    for (const line of owing) {
+      const base = {
+        memberId: line.memberId,
+        fullName: line.fullName,
+        membershipNo: line.membershipNo,
+        owedCents: line.owedCents,
+      };
+      if (done.has(line.memberId)) {
+        lines.push({ ...base, outcome: "ALREADY" });
+        continue;
+      }
+      const reason = (await holdReason(tx, actor.tenantId, line.memberId)) ?? (wordingHeld ? "WORDING" : null);
+      lines.push(reason ? { ...base, outcome: "HELD", reason } : { ...base, outcome: "PLACE" });
+    }
+    await record(tx, actor, context, "READ", "Member", null, { count: members.length, appReminders: period });
+    return { lines, appWording, refused: null };
+  }
+
   return {
     async setup() {
       await assertRole(actor, context, BOOK_ROLES, "MessageSettings");
@@ -684,6 +838,87 @@ export function makeMessagesDal(tx: TenantClient, actor: Actor, context: AccessC
       await record(tx, actor, context, "CREATE", "MemberInboxItem", item.id, { messageId: written.id });
       return { outcome: "PLACED", messageId: written.id, inboxItemId: item.id };
     },
+    async appReminders(period) {
+      await assertRole(actor, context, BOOK_ROLES, "MemberMessage", null, "messages");
+      return appReminderPreview(period);
+    },
+    async placeRemindersInApp(period) {
+      await assertRole(actor, context, BOOK_ROLES, "MemberMessage", null, "messages");
+      // Every question asked again now: the preview the person read may be
+      // minutes old, and a premium recorded since must not be reminded.
+      const preview = await appReminderPreview(period);
+      if (preview.refused) throw new Refusal(preview.refused);
+      const setup = await loadMessageSetup(tx, actor);
+      const template = setup.templates.MISSED_PREMIUM;
+      if (!template) throw new Refusal("Nobody has approved the reminder's wording yet. Save it first.");
+      const appWording = appReminderBody(template.body);
+      let placed = 0;
+      let held = 0;
+      let already = 0;
+      for (const line of preview.lines) {
+        if (line.outcome === "ALREADY") {
+          already += 1;
+          continue;
+        }
+        const body = renderMessage(
+          appWording,
+          messageValues({
+            memberName: line.fullName,
+            period,
+            amountCents: line.owedCents,
+            parlourName: setup.parlourName,
+            howToPay: setup.howToPay,
+          }),
+        );
+        const message = {
+          tenantId: actor.tenantId,
+          memberId: line.memberId,
+          kind: "MISSED_PREMIUM" as const,
+          period,
+          channel: "APP" as const,
+          toPhone: null,
+          body,
+          demonstration: false,
+          standInId: null,
+          premiumEventId: null,
+          createdByUserId: actor.userId,
+        };
+        if (line.outcome === "HELD") {
+          // Written, so the member's page says a reminder was kept back and
+          // why; MemberMessage_one_reminder_per_month_key means it is
+          // never placed later.
+          const row = await tx.memberMessage.create({ data: { ...message, status: "HELD", reason: line.reason } });
+          await record(tx, actor, context, "CREATE", "MemberMessage", row.id, {
+            kind: "MISSED_PREMIUM",
+            channel: "APP",
+            held: line.reason,
+          });
+          held += 1;
+          continue;
+        }
+        const written = await tx.memberMessage.create({ data: { ...message, status: "WAITING" } });
+        const item = await tx.memberInboxItem.create({
+          data: {
+            tenantId: actor.tenantId,
+            memberId: line.memberId,
+            messageId: written.id,
+            kind: "MISSED_PREMIUM",
+            period,
+            body,
+            templateId: template.id,
+            templateApprovedAt: template.approvedAt,
+            templateSha256: sha256hex(template.body),
+          },
+        });
+        await record(tx, actor, context, "CREATE", "MemberMessage", written.id, {
+          kind: "MISSED_PREMIUM",
+          channel: "APP",
+        });
+        await record(tx, actor, context, "CREATE", "MemberInboxItem", item.id, { messageId: written.id });
+        placed += 1;
+      }
+      return { placed, held, already };
+    },
     async pushTargets(inboxItemId, now = new Date()) {
       await assertRole(actor, context, BOOK_ROLES, "MemberPushSubscription");
       const item = await tx.memberInboxItem.findUnique({
@@ -849,6 +1084,164 @@ export function makeMessagesDal(tx: TenantClient, actor: Actor, context: AccessC
         select: { id: true, providerMessageId: true },
       });
       return rows.flatMap((row) => (row.providerMessageId ? [{ id: row.id, providerMessageId: row.providerMessageId }] : []));
+    },
+    async takeReceiptSms(dailyLimit) {
+      await assertRole(actor, context, BOOK_ROLES, "MemberMessage");
+      if (!Number.isInteger(dailyLimit) || dailyLimit < 0) {
+        throw new Refusal("The SMS receipt limit is a whole number of messages a day.");
+      }
+      const waiting = await tx.memberMessage.findMany({
+        where: { status: "WAITING", demonstration: false, channel: "SMS", kind: "PREMIUM_RECEIVED" },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, toPhone: true, body: true },
+      });
+      if (waiting.length === 0) return { taken: [], overLimit: 0, refused: 0 };
+      // A loop, or a bank statement of four hundred lines recorded at once,
+      // must not empty the BulkSMS account in an afternoon. What is over
+      // the limit waits for tomorrow, on the Messages page.
+      const today = parlourDayBounds(parlourDayOf(new Date()));
+      const sentToday = today
+        ? await tx.memberMessage.count({
+            where: { demonstration: false, channel: "SMS", sentAt: { gte: today.start } },
+          })
+        : 0;
+      const room = Math.max(0, dailyLimit - sentToday);
+      const taken: SmsToSend[] = [];
+      let refused = 0;
+      for (const row of waiting.slice(0, room)) {
+        // Each claim in its own savepoint: the guard refusing one (a stop
+        // recorded since, a family that lost somebody) must not undo the
+        // others' claims.
+        try {
+          const claimed = await claimOne(row.id);
+          if (claimed === 1 && row.toPhone) taken.push({ id: row.id, toPhone: row.toPhone, body: row.body });
+        } catch (error) {
+          if (!databaseRefusal(error)) throw error;
+          refused += 1;
+        }
+      }
+      if (taken.length > 0 || refused > 0) {
+        await record(tx, actor, context, "UPDATE", "MemberMessage", null, {
+          sending: taken.length,
+          refusedAtSend: refused,
+          receipts: true,
+        });
+      }
+      return { taken, overLimit: waiting.length - Math.min(waiting.length, room), refused };
+
+      async function claimOne(id: string): Promise<number> {
+        await tx.$executeRawUnsafe("SAVEPOINT take_receipt");
+        try {
+          const claimed = await tx.memberMessage.updateMany({
+            where: { id, status: "WAITING" },
+            data: { status: "SENDING", sentAt: new Date() },
+          });
+          await tx.$executeRawUnsafe("RELEASE SAVEPOINT take_receipt");
+          return claimed.count;
+        } catch (error) {
+          await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT take_receipt");
+          throw error;
+        }
+      }
+    },
+    async smsReceiptsPreview() {
+      await assertRole(actor, context, MESSAGE_SETTINGS_ROLES, "MessageSettings");
+      const setup = await loadMessageSetup(tx, actor);
+      const parlour = await parlourKind(tx, actor.tenantId);
+      const template = setup.templates.PREMIUM_RECEIVED;
+      const refused =
+        parlour.kind !== "LIVE"
+          ? "Only a live parlour sends receipts to its members. Here they go to the stand-ins, as a demonstration."
+          : !template
+            ? "Approve the receipt's wording first, below."
+            : !bulkSmsConfig()
+              ? "BulkSMS is not set up on this server, so nothing could be sent."
+              : null;
+      const members = await tx.member.count();
+      const reachable = await tx.member.count({
+        where: { messagePhone: { not: null }, smsConsent: true, messagesStoppedAt: null },
+      });
+      const premiums = await tx.premiumEvent.findMany({
+        where: { kind: "RECEIVED" },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+        include: {
+          member: {
+            select: { fullName: true, membershipNo: true, messagePhone: true, smsConsent: true, messagesStoppedAt: true },
+          },
+        },
+      });
+      const lines: SmsReceiptPreviewLine[] = [];
+      for (const premium of premiums) {
+        const base = {
+          premiumEventId: premium.id,
+          receiptNo: premium.receiptNo,
+          memberId: premium.memberId,
+          fullName: premium.member.fullName,
+          membershipNo: premium.member.membershipNo,
+          period: premium.period,
+          amountCents: premium.amountCents,
+          recordedAt: premium.createdAt,
+        };
+        const m = premium.member;
+        if (!m.messagePhone) {
+          lines.push({ ...base, outcome: "NONE", reason: "NO_NUMBER" });
+          continue;
+        }
+        if (!m.smsConsent) {
+          lines.push({ ...base, outcome: "NONE", reason: "NO_CONSENT" });
+          continue;
+        }
+        if (m.messagesStoppedAt) {
+          lines.push({ ...base, outcome: "NONE", reason: "STOPPED" });
+          continue;
+        }
+        const body = template
+          ? renderMessage(
+              template.body,
+              messageValues({
+                memberName: m.fullName,
+                period: premium.period,
+                amountCents: premium.amountCents,
+                parlourName: setup.parlourName,
+                howToPay: setup.howToPay,
+                receiptNo: premium.receiptNo,
+              }),
+            )
+          : "";
+        const held = await holdReason(tx, actor.tenantId, premium.memberId);
+        lines.push(
+          held
+            ? { ...base, outcome: "HELD", reason: held, toPhone: m.messagePhone, body }
+            : { ...base, outcome: "SEND", toPhone: m.messagePhone, body },
+        );
+      }
+      await record(tx, actor, context, "READ", "Member", null, { count: lines.length, smsReceiptsPreview: true });
+      return { refused, onAt: setup.smsReceiptsOnAt, reachable, members, lines };
+    },
+    async switchSmsReceipts(on) {
+      await assertRole(actor, context, MESSAGE_SETTINGS_ROLES, "MessageSettings");
+      if (on) {
+        const parlour = await parlourKind(tx, actor.tenantId);
+        // The database refuses both as well. Said here in words.
+        if (parlour.kind !== "LIVE") {
+          throw new Refusal("Only a live parlour sends receipts to its members. Here they go to the stand-ins.");
+        }
+        const template = await tx.messageTemplate.findUnique({
+          where: { tenantId_kind: { tenantId: actor.tenantId, kind: "PREMIUM_RECEIVED" } },
+          select: { id: true },
+        });
+        if (!template) throw new Refusal("Approve the receipt's wording before switching SMS receipts on.");
+      }
+      const data = on
+        ? { smsReceiptsOnAt: new Date(), smsReceiptsOnByUserId: actor.userId }
+        : { smsReceiptsOnAt: null, smsReceiptsOnByUserId: null };
+      const row = await tx.messageSettings.upsert({
+        where: { tenantId: actor.tenantId },
+        create: { tenantId: actor.tenantId, ...data },
+        update: data,
+      });
+      await record(tx, actor, context, "UPDATE", "MessageSettings", row.id, { smsReceipts: on ? "on" : "off" });
     },
     async retrySms(id) {
       await assertRole(actor, context, BOOK_ROLES, "MemberMessage", id);

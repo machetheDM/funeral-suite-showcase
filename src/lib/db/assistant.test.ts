@@ -15,6 +15,7 @@ import type {
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import {
   MEMBER_LIMIT,
+  NOT_CLEARED,
   NOT_CONNECTED,
   OFFICE_ROLE_REFUSED,
   askAsMember,
@@ -40,6 +41,7 @@ import {
   clearFixtures,
   closeAdminPool,
   seedTwoTenants,
+  setTenantKind,
 } from "./test-support";
 
 const ownerA: Actor = { userId: USER_A.id, tenantId: TENANT_A.id, email: USER_A.email, role: "OWNER" };
@@ -167,6 +169,60 @@ describe("the office assistant", () => {
 });
 
 describe("the member's assistant", () => {
+  // The fixtures' parlours are LIVE. The member's assistant answers a live
+  // parlour's members only on a cleared model (member-clearance.ts), so these
+  // run in a showcase parlour, where it answers today; the refusal has its
+  // own test below.
+  beforeEach(async () => {
+    await setTenantKind(TENANT_A.id, "DEMO");
+  });
+
+  it("asks no model for a live parlour's member until a model is cleared by the evaluation", async () => {
+    await setTenantKind(TENANT_A.id, "LIVE");
+    const model = scripted(say("Never sent."));
+    const result = await askAsMember(memberA, [], "When was my last payment?", { callModel: model.callModel, env: switchedOn });
+    assert.deepEqual(result, { ok: false, error: NOT_CLEARED });
+    assert.equal(model.seen.length, 0);
+  });
+
+  it("searches its own parlour's pages and website words, never another parlour's", async () => {
+    await asOperator(TENANT_A.id, (q) =>
+      q(
+        `INSERT INTO "ParlourHelpPage" ("id", "tenantId", "title", "body")
+         VALUES (gen_random_uuid(), $1, 'How to claim', 'Bring the death certificate and your ID to the office.')`,
+        [TENANT_A.id],
+      ),
+    );
+    await asOperator(TENANT_A.id, (q) =>
+      q(
+        `INSERT INTO "ParlourSitePage" ("id", "tenantId", "hours") VALUES (gen_random_uuid(), $1, ARRAY['Monday to Friday, 08:00 to 16:30'])`,
+        [TENANT_A.id],
+      ),
+    );
+    await asOperator(TENANT_B.id, (q) =>
+      q(
+        `INSERT INTO "ParlourHelpPage" ("id", "tenantId", "title", "body")
+         VALUES (gen_random_uuid(), $1, 'How to claim at B', 'Parlour B claims: phone Jabulani on 011 999 9999.')`,
+        [TENANT_B.id],
+      ),
+    );
+    const model = scripted(
+      calls(["parlour_info", { question: "how do I claim" }], ["parlour_info", { question: "office hours" }]),
+      say('From the parlour\'s page "How to claim": bring the death certificate.'),
+    );
+    const result = await askAsMember(memberA, [], "How do I claim?", { callModel: model.callModel, env: switchedOn });
+    assert.equal(result.ok, true);
+    const handed = model.results();
+    assert.match(handed, /Bring the death certificate/);
+    assert.match(handed, /08:00 to 16:30/);
+    assert.doesNotMatch(handed, /Parlour B|Jabulani|011 999 9999/);
+    assert.doesNotMatch(handed, /Thandi Mokoena|Lerato Dube|A-0001/, "the search hands over nobody's cover");
+
+    const reads = (await auditRows(TENANT_A.id)).filter((row) => row.entity === "ParlourHelpPage");
+    assert.ok(reads.length >= 1);
+    assert.ok(reads.every((row) => row.actorMemberId === MEMBER_A && row.actorId === null));
+  });
+
   it("hands the model this member's own cover and nobody else's in the parlour or outside it", async () => {
     const model = scripted(calls(["my_cover", {}]), say("Your membership number is A-0001."));
     const result = await askAsMember(memberA, [], "What is my membership number?", {
@@ -180,10 +236,13 @@ describe("the member's assistant", () => {
   });
 
   it("offers the model no way to name another member", () => {
-    // The member's tools take no input at all: there is no field to put a
-    // membership number or an id in.
+    // The member's tools take no input, but for the words to search the
+    // parlour's own pages with: there is no field to put a membership number
+    // or an id in, and the pages hold nothing about anybody.
     for (const tool of memberTools(memberA)) {
-      assert.deepEqual(tool.definition.input_schema.properties, {}, tool.definition.name);
+      const properties = tool.definition.input_schema.properties;
+      if (tool.definition.name === "parlour_info") assert.deepEqual(Object.keys(properties ?? {}), ["question"]);
+      else assert.deepEqual(properties, {}, tool.definition.name);
     }
   });
 
@@ -219,6 +278,60 @@ describe("the member's assistant", () => {
     // Another member of the same parlour has their own count.
     const other: MemberPrincipal = { ...memberA, memberId: MEMBER_A2 };
     assert.equal((await askAsMember(other, [], "Hello", { callModel: model.callModel, env })).ok, true);
+  });
+
+  it("lets a demonstration parlour's member ask five questions a day, and no more", async () => {
+    const model = scripted(...Array.from({ length: 6 }, () => say("Hello.")));
+    for (let n = 1; n <= 5; n++) {
+      const answered = await askAsMember(memberA, [], `Question ${n}`, { callModel: model.callModel, env: switchedOn });
+      assert.equal(answered.ok, true);
+    }
+    assert.deepEqual(await askAsMember(memberA, [], "A sixth", { callModel: model.callModel, env: switchedOn }), {
+      ok: false,
+      error: MEMBER_LIMIT,
+    });
+    assert.equal(model.seen.length, 5);
+  });
+
+  it("answers a showcase member on the free model when its key is set, and writes which model answered", async () => {
+    const claude = scripted(say("Never sent."));
+    const free = scripted(say("Your last payment was recorded in September."));
+    const keys: string[] = [];
+    const env = { ...switchedOn, GEMINI_API_KEY: " free-key-never-sent " };
+    const result = await askAsMember(memberA, [], "When was my last payment?", {
+      callModel: claude.callModel,
+      callFreeModel: (key) => {
+        keys.push(key);
+        return free.callModel;
+      },
+      env,
+    });
+    assert.deepEqual(result, { ok: true, answer: "Your last payment was recorded in September." });
+    assert.equal(claude.seen.length, 0);
+    assert.deepEqual(keys, ["free-key-never-sent"]);
+    assert.equal(free.seen[0].model, "gemini-3.5-flash-lite");
+    const asked = (await auditRows(TENANT_A.id)).filter((row) => row.entity === "AssistantQuestion");
+    assert.equal(asked.at(-1)?.meta.model, "gemini-3.5-flash-lite");
+  });
+
+  it("never sends a live parlour's member to the free model, whatever keys are set", async () => {
+    await setTenantKind(TENANT_A.id, "LIVE");
+    let made = 0;
+    const free = () => {
+      made += 1;
+      return scripted(say("Never sent.")).callModel;
+    };
+    const onlyFree = { GEMINI_API_KEY: "free-key-never-sent" };
+    assert.deepEqual(
+      await askAsMember(memberA, [], "When was my last payment?", { callModel: scripted().callModel, callFreeModel: free, env: onlyFree }),
+      { ok: false, error: NOT_CONNECTED },
+    );
+    const both = { ...switchedOn, ...onlyFree };
+    assert.deepEqual(
+      await askAsMember(memberA, [], "When was my last payment?", { callModel: scripted().callModel, callFreeModel: free, env: both }),
+      { ok: false, error: NOT_CLEARED },
+    );
+    assert.equal(made, 0);
   });
 
   it("writes no question row in another parlour", async () => {

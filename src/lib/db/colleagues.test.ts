@@ -6,6 +6,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { login, INVALID_CREDENTIALS } from "@/lib/auth/login";
+import { signInFully } from "@/lib/auth/sign-in-for-tests";
 import { withActor } from "./dal";
 import { AccessDeniedError } from "./authorize";
 import type { Actor } from "./actor";
@@ -59,7 +60,7 @@ describe("adding a colleague", () => {
         password,
       }),
     );
-    const signedIn = await login("palesa@test-parlour-a.invalid", password);
+    const signedIn = await signInFully("palesa@test-parlour-a.invalid", password);
     assert.equal(signedIn.actor.userId, created.id);
     await assert.rejects(
       () =>
@@ -91,7 +92,7 @@ describe("adding a colleague", () => {
     await withActor(ownerA, purpose, (dal) => dal.account.setColleagueAccess(DRIVER_A.id, false));
     await assert.rejects(() => login(DRIVER_A.email, password), { message: INVALID_CREDENTIALS });
     await withActor(ownerA, purpose, (dal) => dal.account.setColleagueAccess(DRIVER_A.id, true));
-    const back = await login(DRIVER_A.email, password);
+    const back = await signInFully(DRIVER_A.email, password);
     assert.equal(back.actor.userId, DRIVER_A.id);
   });
 });

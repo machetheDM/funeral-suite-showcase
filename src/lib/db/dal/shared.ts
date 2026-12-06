@@ -6,6 +6,7 @@ import { Refusal } from "@/lib/refusal";
 import { trialEndsOnDay } from "@/lib/trial/ended";
 import { TrialPhoneRefusal, isTrialPhone, markTrialName } from "@/lib/trial/marks";
 import type { Actor } from "../actor";
+import { holdReason } from "../push-permissions";
 import type { TenantClient } from "../tenant-context";
 import { record, type AccessContext } from "./audit";
 import type { MessageSetup, ParlourKind } from "./types";
@@ -151,6 +152,7 @@ export async function loadMessageSetup(
     reminderDay: settings?.reminderDay ?? 5,
     howToPay: settings?.howToPay ?? null,
     holdDaysAfterClaim: settings?.holdDaysAfterClaim ?? 30,
+    smsReceiptsOnAt: settings?.smsReceiptsOnAt ?? null,
     templates: Object.fromEntries(
       templates.map((template) => [
         template.kind,
@@ -166,14 +168,20 @@ export async function loadMessageSetup(
 }
 
 /**
- * The receipt for a premium that has just been recorded, in demonstration
- * mode: written for a stand-in, never for the member.
+ * The receipt for a premium that has just been recorded, by SMS.
+ *
+ * In demonstration mode it is written for a stand-in, never for the member.
+ * In a LIVE parlour whose owner switched SMS receipts on after the preview,
+ * it is written for the member's own number, when they gave one for their
+ * cover, agreed to SMS and have not said stop. A family held for a person
+ * gets a HELD row that says why, and nothing is sent to them.
  *
  * It runs inside the transaction that records the premium, so it must not be
  * able to fail. A premium is recorded whether or not a message can be
  * written: the book runs without the messages, never the other way round.
  * Every condition is checked first and anything missing means no receipt,
- * not an error.
+ * not an error. The database asks the same questions again (migration
+ * 20261117120000) when the sender takes it.
  */
 export async function writeReceiptMessage(
   tx: TenantClient,
@@ -184,11 +192,24 @@ export async function writeReceiptMessage(
 ): Promise<void> {
   // One small read first. Most parlours have messages off, and recording a
   // premium should not cost five queries to find that out.
-  const mode = await tx.messageSettings.findUnique({
+  const settings = await tx.messageSettings.findUnique({
     where: { tenantId: actor.tenantId },
-    select: { mode: true },
+    select: { mode: true, smsReceiptsOnAt: true },
   });
-  if (mode?.mode !== "DEMONSTRATION") return;
+  if (settings?.mode === "DEMONSTRATION") {
+    await writeDemonstrationReceipt(tx, actor, context, premium, memberName);
+  } else if (settings?.smsReceiptsOnAt) {
+    await writeMemberReceipt(tx, actor, context, premium, memberName);
+  }
+}
+
+async function writeDemonstrationReceipt(
+  tx: TenantClient,
+  actor: Actor,
+  context: AccessContext,
+  premium: PremiumEvent,
+  memberName: string,
+): Promise<void> {
   const setup = await loadMessageSetup(tx, actor);
   const template = setup.templates.PREMIUM_RECEIVED;
   if (!template || setup.standIns.length === 0) return;
@@ -205,6 +226,7 @@ export async function writeReceiptMessage(
         amountCents: premium.amountCents,
         parlourName: setup.parlourName,
         howToPay: setup.howToPay,
+        receiptNo: premium.receiptNo,
       }),
     );
   const row = await tx.memberMessage.create({
@@ -226,6 +248,67 @@ export async function writeReceiptMessage(
   await record(tx, actor, context, "CREATE", "MemberMessage", row.id, {
     kind: "PREMIUM_RECEIVED",
     demonstration: true,
+  });
+}
+
+/**
+ * The member's own receipt, by SMS, in a live parlour. Only SMS: there is
+ * no WhatsApp sender, and a member who agreed to WhatsApp alone has not
+ * agreed to SMS.
+ */
+async function writeMemberReceipt(
+  tx: TenantClient,
+  actor: Actor,
+  context: AccessContext,
+  premium: PremiumEvent,
+  memberName: string,
+): Promise<void> {
+  const parlour = await parlourKind(tx, actor.tenantId);
+  if (parlour.kind !== "LIVE") return;
+  const member = await tx.member.findUnique({
+    where: { id: premium.memberId },
+    select: { messagePhone: true, smsConsent: true, messagesStoppedAt: true },
+  });
+  // No number, no agreement, or a stop: nothing is written. The member's
+  // page says why there is no receipt (smsReceiptCover), and a row here
+  // would be a message that was never going to anyone.
+  if (!member?.messagePhone || !member.smsConsent || member.messagesStoppedAt) return;
+  const setup = await loadMessageSetup(tx, actor);
+  const template = setup.templates.PREMIUM_RECEIVED;
+  if (!template) return;
+  const body = renderMessage(
+    template.body,
+    messageValues({
+      memberName,
+      period: premium.period,
+      amountCents: premium.amountCents,
+      parlourName: setup.parlourName,
+      howToPay: setup.howToPay,
+      receiptNo: premium.receiptNo,
+    }),
+  );
+  // Asked of the database, so the guard and this cannot disagree.
+  const held = await holdReason(tx, actor.tenantId, premium.memberId);
+  const row = await tx.memberMessage.create({
+    data: {
+      tenantId: actor.tenantId,
+      memberId: premium.memberId,
+      kind: "PREMIUM_RECEIVED",
+      period: premium.period,
+      channel: "SMS",
+      toPhone: member.messagePhone,
+      body,
+      status: held ? "HELD" : "WAITING",
+      reason: held,
+      demonstration: false,
+      premiumEventId: premium.id,
+      createdByUserId: actor.userId,
+    },
+  });
+  await record(tx, actor, context, "CREATE", "MemberMessage", row.id, {
+    kind: "PREMIUM_RECEIVED",
+    channel: "SMS",
+    ...(held ? { held } : {}),
   });
 }
 

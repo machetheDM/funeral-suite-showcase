@@ -69,6 +69,7 @@ model Tenant {
   knownPlaces             KnownPlace[]
   whatsAppMessages        WhatsAppMessage[]
   premiums                PremiumEvent[]
+  cashHandIns             CashHandIn[]
   certificates            Certificate[]
   claims                  Claim[]
   statements              MemberStatement[]
@@ -91,6 +92,7 @@ model Tenant {
   staff                   Staff[]
   vehicles                Vehicle[]
   branding                TenantBranding?
+  helpPages               ParlourHelpPage[]
   logo                    TenantLogo?
   site                    ParlourSite?
   sitePage                ParlourSitePage?
@@ -107,6 +109,9 @@ model Tenant {
   plans                   Plan[]
   memberCalls             MemberCall[]
   memberRequests          MemberRequest[]
+  paymentSettings         PaymentSettings?
+  appPayments             AppPayment[]
+  appPaymentNotices       AppPaymentNotice[]
   trialAccountHolders     TrialAccountHolder[]
   sessions                Session[]
   auditLog                AuditLog[]
@@ -212,6 +217,27 @@ model ParlourSitePage {
   @@index([tenantId])
 }
 
+/// A short page of the parlour's own information for its members'
+/// assistant: "How to claim", "Where to pay". Written by the owner on
+/// /website. About the parlour, never a person. Migration 20261117120000
+/// holds the limits (one title per parlour, ignoring case; at most 24).
+model ParlourHelpPage {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  /// One line, 3 to 80 characters.
+  title           String
+  /// 10 to 1,200 characters. Blank lines split paragraphs.
+  body            String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now())
+  updatedByUserId String?  @db.Uuid
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  updatedBy User?  @relation("ParlourHelpPageUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+}
+
 enum UserRole {
   OWNER
   ADMIN
@@ -247,6 +273,14 @@ model User {
   /// level alone decides what they open. The owner never has one, and a
   /// person with one signs in at its level (migration 20261106120000).
   parlourRoleId String?   @db.Uuid
+  /// The authenticator app's secret, sealed (src/lib/auth/second-step.ts).
+  /// Null while the second step at sign-in is off (migration 20261117130000).
+  secondStepSecret   String?
+  secondStepSince    DateTime?
+  /// The 30-second step of the last code accepted, so no code works twice.
+  secondStepLastStep BigInt?
+  /// SHA-256 of each unused recovery code.
+  secondStepRecovery String[]  @default([])
 
   tenant                    Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   parlourRole               ParlourRole?             @relation(fields: [tenantId, parlourRoleId], references: [tenantId, id], onDelete: Restrict)
@@ -286,10 +320,16 @@ model User {
   plansCreated              Plan[]                   @relation("PlanCreatedBy")
   plansRetired              Plan[]                   @relation("PlanRetiredBy")
   sitePagesUpdated          ParlourSitePage[]        @relation("ParlourSitePageUpdatedBy")
+  helpPagesUpdated          ParlourHelpPage[]        @relation("ParlourHelpPageUpdatedBy")
   tributesListedOnSite      TributePage[]            @relation("TributePageSiteListedBy")
+  paymentsConnected         PaymentSettings[]        @relation("PaymentSettingsConnectedBy")
+  paymentSettingsChanged    PaymentSettings[]        @relation("PaymentSettingsChangedBy")
   memberCallsMade           MemberCall[]             @relation("MemberCallBy")
   memberRequestsHandled     MemberRequest[]          @relation("MemberRequestHandledBy")
   trialHoldersAdded         TrialAccountHolder[]     @relation("TrialHolderAddedBy")
+  cashCollected             CashHandIn[]             @relation("CashHandInCollector")
+  cashCountedIn             CashHandIn[]             @relation("CashHandInConfirmedBy")
+  smsReceiptsSwitchedOn     MessageSettings[]        @relation("SmsReceiptsOnBy")
 
   @@index([tenantId])
   @@index([tenantId, parlourRoleId])
@@ -405,6 +445,7 @@ model Member {
   calls             MemberCall[]
   /// What the member asked the office for from their own phone.
   requests          MemberRequest[]
+  appPayments       AppPayment[]
   /// Its scenario, in a TRIAL parlour only. Never read by a standing, hold,
   /// reminder or member-app rule.
   trialHolder       TrialAccountHolder?
@@ -455,20 +496,26 @@ enum MessageStatus {
 /// A DEMO parlour can never be LIVE: a trigger in the migration refuses it.
 /// Its members are fictional and their numbers must never be dialled.
 model MessageSettings {
-  id                 String      @id @default(uuid()) @db.Uuid
-  tenantId           String      @unique @db.Uuid
-  mode               MessageMode @default(OFF)
+  id                    String      @id @default(uuid()) @db.Uuid
+  tenantId              String      @unique @db.Uuid
+  mode                  MessageMode @default(OFF)
   /// Day of the month the reminders for the month before go out. 1 to 28.
-  reminderDay        Int         @default(5)
+  reminderDay           Int         @default(5)
   /// The parlour's own words for how to pay it. Never a payment link of ours.
-  howToPay           String?
+  howToPay              String?
   /// A member with a claim opened this recently is held for a person.
-  holdDaysAfterClaim Int         @default(30)
-  updatedAt          DateTime    @default(now())
-  updatedByUserId    String?     @db.Uuid
+  holdDaysAfterClaim    Int         @default(30)
+  updatedAt             DateTime    @default(now())
+  updatedByUserId       String?     @db.Uuid
+  /// When the owner switched SMS receipts to members on, after the preview.
+  /// LIVE parlours only; the database refuses it elsewhere. Receipts only:
+  /// a missed-premium reminder to a member is still never sent.
+  smsReceiptsOnAt       DateTime?
+  smsReceiptsOnByUserId String?     @db.Uuid
 
-  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  updatedBy User?  @relation("MessageSettingsUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  tenant        Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  updatedBy     User?  @relation("MessageSettingsUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  smsReceiptsBy User?  @relation("SmsReceiptsOnBy", fields: [smsReceiptsOnByUserId], references: [id], onDelete: Restrict)
 }
 
 /// The parlour's own wording, one per kind. A row exists only once a person
@@ -631,15 +678,54 @@ model PremiumEvent {
   method           PaymentMethod
   recordedByUserId String?       @db.Uuid
   createdAt        DateTime      @default(now())
+  /// Given by the database, one after another within the parlour, on every
+  /// premium recorded from 17 November 2026. Null on the ones before.
+  receiptNo        Int?
+  /// Cash taken at the member's door by the person who recorded it. Theirs
+  /// to account for until somebody else counts it in (CashHandIn).
+  collectedInField Boolean       @default(false)
+  /// Set once, when the cash is counted in. The only change a recorded
+  /// premium ever takes (migration 20261117120000).
+  handInId         String?       @db.Uuid
 
   tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   member     Member          @relation(fields: [memberId], references: [id], onDelete: Restrict)
   recordedBy User?           @relation("PremiumRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  handIn     CashHandIn?     @relation(fields: [tenantId, handInId], references: [tenantId, id], onDelete: Restrict)
   messages   MemberMessage[]
+  appNotice  AppPaymentNotice?
 
+  @@unique([tenantId, receiptNo])
   @@index([tenantId])
   @@index([tenantId, memberId])
   @@index([tenantId, period])
+  @@index([tenantId, recordedByUserId, handInId])
+}
+
+/// A collector's field cash, counted in at the office by somebody else.
+/// The figures are the premiums it covers, checked by the database at
+/// COMMIT; a difference is written down with a note. Never updated or
+/// deleted by the application (migration 20261117120000).
+model CashHandIn {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @db.Uuid
+  collectorUserId   String   @db.Uuid
+  premiumCount      Int
+  expectedCents     Int
+  countedCents      Int
+  note              String?
+  confirmedByUserId String   @db.Uuid
+  /// Set by the database's own clock.
+  confirmedAt       DateTime @default(now())
+
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  collector   User           @relation("CashHandInCollector", fields: [collectorUserId], references: [id], onDelete: Restrict)
+  confirmedBy User           @relation("CashHandInConfirmedBy", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  premiums    PremiumEvent[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId])
+  @@index([tenantId, confirmedAt])
 }
 
 enum ClaimStatus {
@@ -1621,6 +1707,7 @@ model MemberSession {
   pushAllowed MemberPushSubscription[] @relation("PushAllowedInSession")
   pushEnded   MemberPushSubscription[] @relation("PushEndedBySession")
   requests    MemberRequest[]
+  appPayments AppPayment[]
 
   /// The target of a notification permission's keys: the session it was
   /// given in, on the same phone of the same member (migration 20261008090100).
@@ -1968,4 +2055,89 @@ model TrialAccountHolder {
   @@unique([tenantId, memberId])
   @@index([tenantId])
   @@index([tenantId, scenario])
+}
+
+/// A licensed payment provider a parlour's own merchant account is with.
+/// DEMONSTRATION moves no money and is refused for a LIVE parlour; a real
+/// provider is added, with its adapter in src/lib/payments, when it is chosen.
+enum PaymentProvider {
+  DEMONSTRATION
+}
+
+enum AppPaymentOutcome {
+  PAID
+  FAILED
+  REVERSED
+}
+
+/// Whether members may pay their premium from the app, and the parlour's
+/// own merchant account it goes to. Off until the owner switches it on, and
+/// on only while an account is connected (migration 20261117120000). The
+/// money never passes through us: it settles into the parlour's account.
+model PaymentSettings {
+  id                String           @id @default(uuid()) @db.Uuid
+  tenantId          String           @unique @db.Uuid
+  provider          PaymentProvider?
+  /// The parlour's merchant id at the provider. Not a secret.
+  merchantAccount   String?
+  connectedAt       DateTime?
+  connectedByUserId String?          @db.Uuid
+  memberPaymentsOn  Boolean          @default(false)
+  /// Set by the database's own clock.
+  changedAt         DateTime         @default(now())
+  changedByUserId   String           @db.Uuid
+
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  connectedBy User?  @relation("PaymentSettingsConnectedBy", fields: [connectedByUserId], references: [id], onDelete: Restrict)
+  changedBy   User   @relation("PaymentSettingsChangedBy", fields: [changedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+}
+
+/// A member setting out to pay one month from their phone. Its id is the
+/// reference the provider hands back. Never changed, never deleted.
+model AppPayment {
+  id                 String          @id @default(uuid()) @db.Uuid
+  tenantId           String          @db.Uuid
+  memberId           String          @db.Uuid
+  /// "YYYY-MM"
+  period             String
+  amountCents        Int
+  provider           PaymentProvider
+  merchantAccount    String
+  startedOnDeviceId  String          @db.Uuid
+  startedInSessionId String          @db.Uuid
+  /// Set by the database's own clock.
+  startedAt          DateTime        @default(now())
+
+  tenant  Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  member  Member             @relation(fields: [tenantId, memberId], references: [tenantId, id], onDelete: Restrict)
+  session MemberSession      @relation(fields: [tenantId, memberId, startedOnDeviceId, startedInSessionId], references: [tenantId, memberId, deviceId, id], onDelete: Restrict)
+  notices AppPaymentNotice[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId])
+  @@index([tenantId, memberId, startedAt])
+}
+
+/// What the provider said happened to a payment, once per outcome. PAID
+/// names the RECEIVED premium it recorded; REVERSED names the REFUNDED one.
+model AppPaymentNotice {
+  id                String            @id @default(uuid()) @db.Uuid
+  tenantId          String            @db.Uuid
+  appPaymentId      String            @db.Uuid
+  outcome           AppPaymentOutcome
+  providerReference String
+  amountCents       Int
+  method            PaymentMethod?
+  premiumEventId    String?           @unique @db.Uuid
+  /// Set by the database's own clock.
+  receivedAt        DateTime          @default(now())
+
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  appPayment AppPayment    @relation(fields: [tenantId, appPaymentId], references: [tenantId, id], onDelete: Restrict)
+  premium    PremiumEvent? @relation(fields: [premiumEventId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, appPaymentId, outcome], map: "AppPaymentNotice_once_per_outcome")
+  @@index([tenantId])
 }

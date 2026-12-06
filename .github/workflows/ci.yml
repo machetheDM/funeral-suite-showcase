@@ -39,7 +39,8 @@
 # package.json pins:
 #
 #   "overrides": { "mysql2": "^3.23.1", "deepmerge-ts": "^8.0.0",
-#                  "source-map-js": "^1.2.2", "sharp": "^0.35.5" }
+#                  "source-map-js": "^1.2.2", "sharp": "^0.35.5",
+#                  "effect": "^3.22.1" }
 #
 # Without them, `npm audit --audit-level=high` reports four high-severity
 # advisories inside the Prisma CLI's tree (two in mysql2, two via
@@ -50,6 +51,9 @@
 # versions that still allow 1.2.1, and 1.2.2 is the fix. sharp was added the
 # same day for GHSA-wq5f-xc86-pv6w (its bundled librsvg): next 16.3.8 allows
 # 0.35.4, the image ships it for image optimisation, and 0.35.5 is the fix.
+# effect was added on 29 November 2026 for GHSA-7589-6fvf-x4pw (ReDoS):
+# prisma 7.10.0's @prisma/config pins 3.20.0, which reaches the deployed
+# image, so the audit gate cannot except it; 3.22.1 is the fix.
 # The overrides remove the
 # vulnerable code instead of suppressing the finding. If a future Prisma
 # pins a conflicting mysql2, `npm ci` will break loudly — that is the

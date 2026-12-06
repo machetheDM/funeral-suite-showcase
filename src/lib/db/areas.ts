@@ -36,6 +36,7 @@ export const GUARD_AREA = {
   Dependant: "book",
   PremiumEvent: "book",
   PremiumChange: "book",
+  CashHandIn: "book",
   Certificate: "book",
   MemberStatement: "book",
   MemberCall: "book",
@@ -62,6 +63,7 @@ export const GUARD_AREA = {
   // Letterhead and website
   TenantBranding: "website",
   ParlourSitePage: "website",
+  ParlourHelpPage: "website",
   TenantLogo: "website",
   // The parlour as a whole: the overview and answers ask for "overview" at
   // the call; the owner's own reads are the owner's whatever a role says.
@@ -69,6 +71,8 @@ export const GUARD_AREA = {
   User: null,
   AuditLog: null,
   ParlourRole: null,
+  // Where members' money is sent: the owner's alone, whatever a role says.
+  PaymentSettings: null,
 } as const satisfies Record<string, RoleArea | null>;
 
 export type GuardedEntity = keyof typeof GUARD_AREA;

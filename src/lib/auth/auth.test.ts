@@ -11,6 +11,7 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import type { Pool } from "pg";
 import { login, logout, INVALID_CREDENTIALS } from "./login";
+import { signInFully } from "./sign-in-for-tests";
 import { lookupUserForLogin } from "./lookups";
 import { hashPassword } from "./password";
 import {
@@ -208,7 +209,7 @@ describe("login", () => {
     // Disabling an account that is already signed in must kill the session
     // on the next restore. Checking only at login would leave a stolen
     // cookie working until expiry.
-    const { cookieValue } = await login(USER_A.email, PASSWORD_A);
+    const { cookieValue } = await signInFully(USER_A.email, PASSWORD_A);
     const before = await withSessionCookieForTests(cookieValue, () => requireActor());
     assert.equal(before.userId, USER_A.id);
 
@@ -236,7 +237,7 @@ describe("holding sign-in after wrong passwords", () => {
 
   it("still lets the right password in after four wrong ones", async () => {
     for (let n = 0; n < 4; n += 1) await wrong();
-    const { actor } = await login(USER_A.email, PASSWORD_A);
+    const { actor } = await signInFully(USER_A.email, PASSWORD_A);
     assert.equal(actor.userId, USER_A.id);
   });
 
@@ -249,16 +250,16 @@ describe("holding sign-in after wrong passwords", () => {
     }
 
     const later = new Date(Date.now() + 16 * 60_000);
-    const { actor } = await login(USER_A.email, PASSWORD_A, later);
+    const { actor } = await signInFully(USER_A.email, PASSWORD_A, later);
     assert.equal(actor.userId, USER_A.id);
   });
 
   it("starts the count again after a sign-in that worked", async () => {
     for (let n = 0; n < 4; n += 1) await wrong();
-    await login(USER_A.email, PASSWORD_A);
+    await signInFully(USER_A.email, PASSWORD_A);
     for (let n = 0; n < 4; n += 1) await wrong();
 
-    const { actor } = await login(USER_A.email, PASSWORD_A);
+    const { actor } = await signInFully(USER_A.email, PASSWORD_A);
     assert.equal(actor.userId, USER_A.id);
   });
 
@@ -275,13 +276,13 @@ describe("holding sign-in after wrong passwords", () => {
       dal.account.setColleaguePassword(DRIVER_A.id, next),
     );
 
-    const { actor } = await login(DRIVER_A.email, next);
+    const { actor } = await signInFully(DRIVER_A.email, next);
     assert.equal(actor.userId, DRIVER_A.id);
   });
 
   it("holds one person and leaves everybody else's sign-in alone", async () => {
     for (let n = 0; n < 5; n += 1) await wrong();
-    const { actor } = await login(USER_B.email, PASSWORD_B);
+    const { actor } = await signInFully(USER_B.email, PASSWORD_B);
     assert.equal(actor.userId, USER_B.id);
   });
 
@@ -333,8 +334,8 @@ describe("wrong passwords sent at once", () => {
 
 describe("session rotation and logout", () => {
   it("a second login revokes the previous session so the old cookie is rejected", async () => {
-    const first = await login(USER_A.email, PASSWORD_A);
-    const second = await login(USER_A.email, PASSWORD_A);
+    const first = await signInFully(USER_A.email, PASSWORD_A);
+    const second = await signInFully(USER_A.email, PASSWORD_A);
 
     await assert.rejects(
       () => withSessionCookieForTests(first.cookieValue, () => requireActor()),
@@ -354,7 +355,7 @@ describe("session rotation and logout", () => {
   });
 
   it("logout revokes the session so the cookie is rejected afterwards", async () => {
-    const { cookieValue } = await login(USER_A.email, PASSWORD_A);
+    const { cookieValue } = await signInFully(USER_A.email, PASSWORD_A);
 
     const before = await withSessionCookieForTests(cookieValue, () => requireActor());
     assert.equal(before.userId, USER_A.id);
@@ -384,7 +385,7 @@ describe("requireActor", () => {
   });
 
   it("requireActor returns the actor whose session was issued", async () => {
-    const { actor, cookieValue } = await login(USER_A.email, PASSWORD_A);
+    const { actor, cookieValue } = await signInFully(USER_A.email, PASSWORD_A);
     const got = await withSessionCookieForTests(cookieValue, () => requireActor());
 
     assert.equal(got.userId, actor.userId);
@@ -395,7 +396,7 @@ describe("requireActor", () => {
   });
 
   it("a session cookie from parlour A cannot be used as parlour B", async () => {
-    const { cookieValue } = await login(USER_A.email, PASSWORD_A);
+    const { cookieValue } = await signInFully(USER_A.email, PASSWORD_A);
     const got = await withSessionCookieForTests(cookieValue, () => requireActor());
 
     assert.equal(got.tenantId, TENANT_A.id);
