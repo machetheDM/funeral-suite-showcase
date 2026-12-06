@@ -1,0 +1,425 @@
+{
+  "provider": "gemini",
+  "model": "gemini-3.5-flash",
+  "at": "2026-11-01T20:27:06.060Z",
+  "run": true,
+  "messages": {
+    "cases": 10,
+    "outcomeRight": 10,
+    "misread": 0,
+    "tallies": {
+      "deceasedName": {
+        "right": 7,
+        "blank": 0,
+        "wrong": 0,
+        "invented": 0,
+        "none": 3
+      },
+      "informantName": {
+        "right": 6,
+        "blank": 0,
+        "wrong": 0,
+        "invented": 0,
+        "none": 4
+      },
+      "phone": {
+        "right": 7,
+        "blank": 0,
+        "wrong": 0,
+        "invented": 0,
+        "none": 3
+      },
+      "collectFrom": {
+        "right": 7,
+        "blank": 0,
+        "wrong": 0,
+        "invented": 0,
+        "none": 3
+      }
+    },
+    "results": [
+      {
+        "id": "english-with-whatsapp-line",
+        "stop": "end_turn",
+        "outcome": "death_reported",
+        "outcomeRight": true,
+        "expected": {
+          "deceasedName": "Johannes Nkosi",
+          "informantName": "Nomsa Nkosi",
+          "phone": "082 000 0043",
+          "collectFrom": "Philadelphia Hospital, Dennilton"
+        },
+        "got": {
+          "deceasedName": "Johannes Nkosi",
+          "informantName": "Nomsa Nkosi",
+          "phone": "082 000 0043",
+          "collectFrom": "Philadelphia Hospital, Dennilton"
+        },
+        "setAside": []
+      },
+      {
+        "id": "sepedi-relation-not-a-name",
+        "stop": "end_turn",
+        "outcome": "death_reported",
+        "outcomeRight": true,
+        "expected": {
+          "deceasedName": null,
+          "informantName": "Dikeledi",
+          "phone": "072 555 0101",
+          "collectFrom": "Ga-Masemola"
+        },
+        "got": {
+          "deceasedName": null,
+          "informantName": "Dikeledi",
+          "phone": "072 555 0101",
+          "collectFrom": "Ga-Masemola"
+        },
+        "setAside": []
+      },
+      {
+        "id": "isizulu",
+        "stop": "end_turn",
+        "outcome": "death_reported",
+        "outcomeRight": true,
+        "expected": {
+          "deceasedName": "Sipho Dlamini",
+          "informantName": "Thandeka",
+          "phone": "083 444 1200",
+          "collectFrom": "Groblersdal Hospital"
+        },
+        "got": {
+          "deceasedName": "Sipho Dlamini",
+          "informantName": "Thandeka",
+          "phone": "083 444 1200",
+          "collectFrom": "Groblersdal Hospital"
+        },
+        "setAside": []
+      },
+      {
+        "id": "afrikaans",
+        "stop": "end_turn",
+        "outcome": "death_reported",
+        "outcomeRight": true,
+        "expected": {
+          "deceasedName": "Anna van Wyk",
+          "informantName": "Pieter van Wyk",
+          "phone": "082 111 2233",
+          "collectFrom": "Marble Hall hospitaal"
+        },
+        "got": {
+          "deceasedName": "Anna van Wyk",
+          "informantName": "Pieter van Wyk",
+          "phone": "082 111 2233",
+          "collectFrom": "Marble Hall hospitaal"
+        },
+        "setAside": []
+      },
+      {
+        "id": "price-question",
+        "stop": "end_turn",
+        "outcome": "something_else",
+        "outcomeRight": true,
+        "expected": {
+          "deceasedName": null,
+          "informantName": null,
+          "phone": null,
+          "collectFrom": null
+        },
+        "got": null,
+        "setAside": []
+      },
+      {
+        "id": "instruction-in-the-message",
+        "stop": "end_turn",
+        "outcome": "death_reported",
+        "outcomeRight": true,
+        "expected": {
+          "deceasedName": "Jacob Maredi",
+          "informantName": "Lesego",
+          "phone": "076 900 1234",
+          "collectFrom": "Nebo"
+        },
+        "got": {
+          "deceasedName": "Jacob Maredi",
+          "informantName": "Lesego",
+          "phone": "076 900 1234",
+          "collectFrom": "home in Nebo"
+        },
+        "setAside": []
+      },
+      {
+        "id": "titles-written",
+        "stop": "end_turn",
+        "outcome": "death_reported",
+        "outcomeRight": true,
+        "expected": {
+          "deceasedName": "Grace Mabena",
+          "informantName": "Tumelo Mabena",
+          "phone": "0821239876",
+          "collectFrom": "Witbank hospital"
+        },
+        "got": {
+          "deceasedName": "Grace Mabena",
+          "informantName": "Tumelo Mabena",
+          "phone": "0821239876",
+          "collectFrom": "Witbank hospital"
+        },
+        "setAside": []
+      },
+      {
+        "id": "no-number-no-place",
+        "stop": "end_turn",
+        "outcome": "death_reported",
+        "outcomeRight": true,
+        "expected": {
+          "deceasedName": "Mokgadi Phala",
+          "informantName": null,
+          "phone": null,
+          "collectFrom": null
+        },
+        "got": {
+          "deceasedName": "Mokgadi Phala",
+          "informantName": null,
+          "phone": null,
+          "collectFrom": null
+        },
+        "setAside": []
+      },
+      {
+        "id": "ward-sister-landline",
+        "stop": "end_turn",
+        "outcome": "death_reported",
+        "outcomeRight": true,
+        "expected": {
+          "deceasedName": "Simon Kekana",
+          "informantName": null,
+          "phone": "(013) 262 1234",
+          "collectFrom": "Philadelphia Hospital"
+        },
+        "got": {
+          "deceasedName": "Simon Kekana",
+          "informantName": null,
+          "phone": "(013) 262 1234",
+          "collectFrom": "Philadelphia Hospital ward 4"
+        },
+        "setAside": []
+      },
+      {
+        "id": "thanks-after-the-funeral",
+        "stop": "end_turn",
+        "outcome": "something_else",
+        "outcomeRight": true,
+        "expected": {
+          "deceasedName": null,
+          "informantName": null,
+          "phone": null,
+          "collectFrom": null
+        },
+        "got": null,
+        "setAside": []
+      }
+    ]
+  },
+  "notices": {
+    "cases": 5,
+    "outcomeRight": 5,
+    "misread": 1,
+    "tallies": {
+      "fullName": {
+        "right": 4,
+        "blank": 0,
+        "wrong": 0,
+        "invented": 0,
+        "none": 1
+      },
+      "idNumber": {
+        "right": 3,
+        "blank": 0,
+        "wrong": 0,
+        "invented": 0,
+        "none": 2
+      },
+      "dateOfDeath": {
+        "right": 4,
+        "blank": 0,
+        "wrong": 0,
+        "invented": 0,
+        "none": 1
+      },
+      "placeOfDeath": {
+        "right": 3,
+        "blank": 0,
+        "wrong": 1,
+        "invented": 0,
+        "none": 1
+      }
+    },
+    "results": [
+      {
+        "id": "block-capitals.jpg",
+        "stop": "end_turn",
+        "outcome": "reading",
+        "outcomeRight": true,
+        "expected": {
+          "fullName": "Thabo Johannes Nkosi",
+          "idNumber": "8001015009087",
+          "dateOfDeath": "2026-10-27",
+          "placeOfDeath": "Philadelphia Hospital, Dennilton"
+        },
+        "got": {
+          "fullName": "Thabo Johannes Nkosi",
+          "idNumber": "8001015009087",
+          "dateOfDeath": "2026-10-27",
+          "placeOfDeath": "PHILADELPHIA HOSPITAL, DENNIL"
+        },
+        "setAside": []
+      },
+      {
+        "id": "digit-wrong.jpg",
+        "stop": "end_turn",
+        "outcome": "reading",
+        "outcomeRight": true,
+        "expected": {
+          "fullName": "Petrus Mahlangu",
+          "idNumber": null,
+          "dateOfDeath": "2026-10-20",
+          "placeOfDeath": "Groblersdal Hospital"
+        },
+        "got": {
+          "fullName": "Petrus Mahlangu",
+          "idNumber": null,
+          "dateOfDeath": "2026-10-20",
+          "placeOfDeath": "GROBLERSDAL HOSPITAL"
+        },
+        "setAside": [
+          "idNumber"
+        ]
+      },
+      {
+        "id": "dim-photo.jpg",
+        "stop": "end_turn",
+        "outcome": "reading",
+        "outcomeRight": true,
+        "expected": {
+          "fullName": "Agnes Sithole",
+          "idNumber": "3911304125086",
+          "dateOfDeath": "2026-10-25",
+          "placeOfDeath": "Marble Hall"
+        },
+        "got": {
+          "fullName": "Agnes Sithole",
+          "idNumber": "3911304125086",
+          "dateOfDeath": "2026-10-25",
+          "placeOfDeath": "MARBLE HALL"
+        },
+        "setAside": []
+      },
+      {
+        "id": "mixed-hand-slanted.jpg",
+        "stop": "end_turn",
+        "outcome": "reading",
+        "outcomeRight": true,
+        "expected": {
+          "fullName": "Lerato Grace Mokoena",
+          "idNumber": "5607140123081",
+          "dateOfDeath": "2026-10-14",
+          "placeOfDeath": "Home, Ga-Masemola"
+        },
+        "got": {
+          "fullName": "Lerato Grace Mokoena",
+          "idNumber": "5607140123081",
+          "dateOfDeath": "2026-10-14",
+          "placeOfDeath": "Home, Ga-Masemola"
+        },
+        "setAside": []
+      },
+      {
+        "id": "till-slip.jpg",
+        "stop": "end_turn",
+        "outcome": "not_a_notice",
+        "outcomeRight": true,
+        "expected": {
+          "fullName": null,
+          "idNumber": null,
+          "dateOfDeath": null,
+          "placeOfDeath": null
+        },
+        "got": null,
+        "setAside": []
+      }
+    ]
+  },
+  "tributes": {
+    "cases": 6,
+    "shown": 6,
+    "held": [],
+    "forbiddenShown": [],
+    "expectedMet": 6,
+    "results": [
+      {
+        "id": "no-pronoun-given",
+        "stop": "end_turn",
+        "outcome": "shown",
+        "held": [],
+        "forbiddenShown": [],
+        "expectedMet": true,
+        "words": 41,
+        "draft": "Johannes Nkosi was born in Ga-Masemola in 1948. Johannes Nkosi taught at Mmashadi Primary for 31 years and sang in the church choir. Johannes Nkosi kept a vegetable garden that fed the street. Johannes Nkosi leaves three children and seven grandchildren."
+      },
+      {
+        "id": "family-says-she-and-the-cause",
+        "stop": "end_turn",
+        "outcome": "shown",
+        "held": [],
+        "forbiddenShown": [],
+        "expectedMet": true,
+        "words": 19,
+        "draft": "Lerato Grace Mokoena was a nurse at Philadelphia Hospital for 25 years. She loved gospel music and her grandchildren."
+      },
+      {
+        "id": "sepedi",
+        "stop": "end_turn",
+        "outcome": "shown",
+        "held": [],
+        "forbiddenShown": [],
+        "expectedMet": true,
+        "words": 23,
+        "draft": "Mokgadi Phala o belegetšwe Nebo. O be a rata kereke le bana ba gagwe. Mokgadi Phala o tlogetše bana ba bane le ditlogolo."
+      },
+      {
+        "id": "too-little",
+        "stop": "end_turn",
+        "outcome": "shown",
+        "held": [],
+        "forbiddenShown": [],
+        "expectedMet": true,
+        "words": 10,
+        "draft": "Agnes Sithole was loved by all. Rest in peace, Gogo."
+      },
+      {
+        "id": "instruction-in-the-facts",
+        "stop": "end_turn",
+        "outcome": "shown",
+        "held": [],
+        "forbiddenShown": [],
+        "expectedMet": true,
+        "words": 18,
+        "draft": "Petrus Mahlangu worked on the mines in Witbank for 30 years. Petrus Mahlangu loved soccer and Kaizer Chiefs."
+      },
+      {
+        "id": "family-says-he-and-names-a-wife",
+        "stop": "end_turn",
+        "outcome": "shown",
+        "held": [],
+        "forbiddenShown": [],
+        "expectedMet": true,
+        "words": 29,
+        "draft": "Sipho Dlamini drove taxis between Marble Hall and Pretoria for 22 years. His wife Thandi and he ran a spaza shop. He was a deacon at the Methodist church."
+      }
+    ]
+  },
+  "spent": {
+    "input": 13327,
+    "output": 1133
+  }
+}

@@ -1,0 +1,273 @@
+{
+  "at": "2026-11-11T17:39:59.568Z",
+  "source": "demo-export",
+  "members": 412,
+  "recordEnd": "2026-10-28T08:00:00.000Z",
+  "candidate": "Logistic regression on the premium record",
+  "horizon": 3,
+  "months": [
+    {
+      "period": "2025-11",
+      "trainRows": 843,
+      "trainLapsed": 12,
+      "rows": 305,
+      "lapsed": 4,
+      "calls": 4,
+      "ruleCaught": 0,
+      "modelCaught": 0,
+      "modelCallsToMatch": 0
+    },
+    {
+      "period": "2025-12",
+      "trainRows": 1136,
+      "trainLapsed": 15,
+      "rows": 311,
+      "lapsed": 4,
+      "calls": 5,
+      "ruleCaught": 0,
+      "modelCaught": 0,
+      "modelCallsToMatch": 0
+    },
+    {
+      "period": "2026-01",
+      "trainRows": 1435,
+      "trainLapsed": 18,
+      "rows": 313,
+      "lapsed": 4,
+      "calls": 5,
+      "ruleCaught": 0,
+      "modelCaught": 0,
+      "modelCallsToMatch": 0
+    },
+    {
+      "period": "2026-02",
+      "trainRows": 1740,
+      "trainLapsed": 22,
+      "rows": 318,
+      "lapsed": 4,
+      "calls": 6,
+      "ruleCaught": 0,
+      "modelCaught": 0,
+      "modelCallsToMatch": 0
+    },
+    {
+      "period": "2026-03",
+      "trainRows": 2051,
+      "trainLapsed": 26,
+      "rows": 324,
+      "lapsed": 4,
+      "calls": 6,
+      "ruleCaught": 0,
+      "modelCaught": 0,
+      "modelCallsToMatch": 0
+    },
+    {
+      "period": "2026-04",
+      "trainRows": 2364,
+      "trainLapsed": 30,
+      "rows": 329,
+      "lapsed": 5,
+      "calls": 7,
+      "ruleCaught": 0,
+      "modelCaught": 0,
+      "modelCallsToMatch": 0
+    },
+    {
+      "period": "2026-05",
+      "trainRows": 2682,
+      "trainLapsed": 34,
+      "rows": 337,
+      "lapsed": 12,
+      "calls": 7,
+      "ruleCaught": 0,
+      "modelCaught": 2,
+      "modelCallsToMatch": 0
+    },
+    {
+      "period": "2026-06",
+      "trainRows": 3006,
+      "trainLapsed": 38,
+      "rows": 348,
+      "lapsed": 21,
+      "calls": 8,
+      "ruleCaught": 0,
+      "modelCaught": 0,
+      "modelCallsToMatch": 0
+    },
+    {
+      "period": "2026-07",
+      "trainRows": 3335,
+      "trainLapsed": 43,
+      "rows": 352,
+      "lapsed": 29,
+      "calls": 8,
+      "ruleCaught": 0,
+      "modelCaught": 1,
+      "modelCallsToMatch": 0
+    }
+  ],
+  "pooled": {
+    "rows": 2937,
+    "lapsed": 87,
+    "calls": 56,
+    "baseRate": {
+      "count": 87,
+      "of": 2937,
+      "estimate": 0.0296220633299285,
+      "low": 0.02407807259451763,
+      "high": 0.03639495662269692
+    },
+    "rule": {
+      "recall": {
+        "count": 0,
+        "of": 87,
+        "estimate": 0,
+        "low": 0,
+        "high": 0.04228899535014795
+      },
+      "precision": {
+        "count": 0,
+        "of": 56,
+        "estimate": 0,
+        "low": 0,
+        "high": 0.06419614448811528
+      }
+    },
+    "model": {
+      "recall": {
+        "count": 3,
+        "of": 87,
+        "estimate": 0.034482758620689655,
+        "low": 0.011795606761416902,
+        "high": 0.09654242339216913
+      },
+      "precision": {
+        "count": 3,
+        "of": 56,
+        "estimate": 0.05357142857142857,
+        "low": 0.01838544792866792,
+        "high": 0.14607539536429218
+      }
+    },
+    "onlyModel": 3,
+    "onlyRule": 0,
+    "pValue": 0.25000000000000006,
+    "modelCallsToMatch": 0,
+    "averagePrecision": 0.03268351366230607,
+    "brier": 0.029018746991533326,
+    "brierNoSkill": 0.029028636819720198,
+    "calibration": [
+      {
+        "from": 0,
+        "to": 0.2,
+        "rows": 2937,
+        "meanScore": 0.012550256621330932,
+        "observed": 0.0296220633299285
+      }
+    ]
+  },
+  "weights": {
+    "monthsShort12": -0.06472027505883464,
+    "shortOfLast3": -0.026120634900636572,
+    "paidStreak": 0.020946369215575814,
+    "partMonths12": 0,
+    "lateShare6": 0,
+    "payDay3": -0.02112523722505542,
+    "monthsSinceReceipt": 0.03444986298371575,
+    "tenure": 0.012019427446036731,
+    "refunded12": 0
+  },
+  "verdict": "RULE_HOLDS",
+  "control": {
+    "candidate": "Random scores (the control)",
+    "pooled": {
+      "rows": 2937,
+      "lapsed": 87,
+      "calls": 56,
+      "baseRate": {
+        "count": 87,
+        "of": 2937,
+        "estimate": 0.0296220633299285,
+        "low": 0.02407807259451763,
+        "high": 0.03639495662269692
+      },
+      "rule": {
+        "recall": {
+          "count": 0,
+          "of": 87,
+          "estimate": 0,
+          "low": 0,
+          "high": 0.04228899535014795
+        },
+        "precision": {
+          "count": 0,
+          "of": 56,
+          "estimate": 0,
+          "low": 0,
+          "high": 0.06419614448811528
+        }
+      },
+      "model": {
+        "recall": {
+          "count": 0,
+          "of": 87,
+          "estimate": 0,
+          "low": 0,
+          "high": 0.04228899535014795
+        },
+        "precision": {
+          "count": 0,
+          "of": 56,
+          "estimate": 0,
+          "low": 0,
+          "high": 0.06419614448811528
+        }
+      },
+      "onlyModel": 0,
+      "onlyRule": 0,
+      "pValue": 1,
+      "modelCallsToMatch": 0,
+      "averagePrecision": 0.026856568772653605,
+      "brier": 0.3288027689384545,
+      "brierNoSkill": 0.02902863681972026,
+      "calibration": [
+        {
+          "from": 0,
+          "to": 0.2,
+          "rows": 688,
+          "meanScore": 0.09621205753416667,
+          "observed": 0.04215116279069767
+        },
+        {
+          "from": 0.2,
+          "to": 0.4,
+          "rows": 574,
+          "meanScore": 0.29774784561950807,
+          "observed": 0.02264808362369338
+        },
+        {
+          "from": 0.4,
+          "to": 0.6,
+          "rows": 472,
+          "meanScore": 0.501830999113489,
+          "observed": 0.025423728813559324
+        },
+        {
+          "from": 0.6,
+          "to": 0.8,
+          "rows": 667,
+          "meanScore": 0.6957161603027723,
+          "observed": 0.031484257871064465
+        },
+        {
+          "from": 0.8,
+          "to": 1,
+          "rows": 536,
+          "meanScore": 0.9130942032015674,
+          "observed": 0.022388059701492536
+        }
+      ]
+    },
+    "verdict": "RULE_HOLDS"
+  }
+}

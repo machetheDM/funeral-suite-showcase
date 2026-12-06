@@ -1,0 +1,455 @@
+{
+  "at": "2026-11-11T17:41:41.174Z",
+  "source": "synthetic",
+  "members": 600,
+  "recordEnd": "2026-10-28T08:00:00.000Z",
+  "candidate": "Logistic regression on the premium record",
+  "horizon": 3,
+  "months": [
+    {
+      "period": "2024-09",
+      "trainRows": 345,
+      "trainLapsed": 22,
+      "rows": 400,
+      "lapsed": 26,
+      "calls": 10,
+      "ruleCaught": 1,
+      "modelCaught": 1,
+      "modelCallsToMatch": 4
+    },
+    {
+      "period": "2024-10",
+      "trainRows": 708,
+      "trainLapsed": 50,
+      "rows": 423,
+      "lapsed": 25,
+      "calls": 16,
+      "ruleCaught": 1,
+      "modelCaught": 5,
+      "modelCallsToMatch": 3
+    },
+    {
+      "period": "2024-11",
+      "trainRows": 1086,
+      "trainLapsed": 75,
+      "rows": 450,
+      "lapsed": 32,
+      "calls": 19,
+      "ruleCaught": 1,
+      "modelCaught": 7,
+      "modelCallsToMatch": 3
+    },
+    {
+      "period": "2024-12",
+      "trainRows": 1486,
+      "trainLapsed": 101,
+      "rows": 468,
+      "lapsed": 34,
+      "calls": 24,
+      "ruleCaught": 3,
+      "modelCaught": 7,
+      "modelCallsToMatch": 6
+    },
+    {
+      "period": "2025-01",
+      "trainRows": 1909,
+      "trainLapsed": 126,
+      "rows": 492,
+      "lapsed": 39,
+      "calls": 30,
+      "ruleCaught": 5,
+      "modelCaught": 10,
+      "modelCallsToMatch": 6
+    },
+    {
+      "period": "2025-02",
+      "trainRows": 2359,
+      "trainLapsed": 158,
+      "rows": 505,
+      "lapsed": 44,
+      "calls": 33,
+      "ruleCaught": 7,
+      "modelCaught": 13,
+      "modelCallsToMatch": 16
+    },
+    {
+      "period": "2025-03",
+      "trainRows": 2827,
+      "trainLapsed": 192,
+      "rows": 515,
+      "lapsed": 43,
+      "calls": 33,
+      "ruleCaught": 7,
+      "modelCaught": 11,
+      "modelCallsToMatch": 17
+    },
+    {
+      "period": "2025-04",
+      "trainRows": 3319,
+      "trainLapsed": 231,
+      "rows": 530,
+      "lapsed": 44,
+      "calls": 34,
+      "ruleCaught": 8,
+      "modelCaught": 15,
+      "modelCallsToMatch": 11
+    },
+    {
+      "period": "2025-05",
+      "trainRows": 3824,
+      "trainLapsed": 275,
+      "rows": 541,
+      "lapsed": 44,
+      "calls": 45,
+      "ruleCaught": 11,
+      "modelCaught": 14,
+      "modelCallsToMatch": 25
+    },
+    {
+      "period": "2025-06",
+      "trainRows": 4339,
+      "trainLapsed": 318,
+      "rows": 569,
+      "lapsed": 45,
+      "calls": 45,
+      "ruleCaught": 10,
+      "modelCaught": 15,
+      "modelCallsToMatch": 18
+    },
+    {
+      "period": "2025-07",
+      "trainRows": 4869,
+      "trainLapsed": 362,
+      "rows": 566,
+      "lapsed": 48,
+      "calls": 50,
+      "ruleCaught": 10,
+      "modelCaught": 14,
+      "modelCallsToMatch": 22
+    },
+    {
+      "period": "2025-08",
+      "trainRows": 5410,
+      "trainLapsed": 406,
+      "rows": 559,
+      "lapsed": 53,
+      "calls": 50,
+      "ruleCaught": 11,
+      "modelCaught": 14,
+      "modelCallsToMatch": 30
+    },
+    {
+      "period": "2025-09",
+      "trainRows": 5979,
+      "trainLapsed": 451,
+      "rows": 559,
+      "lapsed": 56,
+      "calls": 52,
+      "ruleCaught": 8,
+      "modelCaught": 12,
+      "modelCallsToMatch": 31
+    },
+    {
+      "period": "2025-10",
+      "trainRows": 6545,
+      "trainLapsed": 499,
+      "rows": 552,
+      "lapsed": 50,
+      "calls": 56,
+      "ruleCaught": 6,
+      "modelCaught": 7,
+      "modelCallsToMatch": 45
+    },
+    {
+      "period": "2025-11",
+      "trainRows": 7104,
+      "trainLapsed": 552,
+      "rows": 544,
+      "lapsed": 45,
+      "calls": 57,
+      "ruleCaught": 4,
+      "modelCaught": 8,
+      "modelCallsToMatch": 25
+    },
+    {
+      "period": "2025-12",
+      "trainRows": 7663,
+      "trainLapsed": 608,
+      "rows": 541,
+      "lapsed": 45,
+      "calls": 60,
+      "ruleCaught": 9,
+      "modelCaught": 14,
+      "modelCallsToMatch": 34
+    },
+    {
+      "period": "2026-01",
+      "trainRows": 8215,
+      "trainLapsed": 658,
+      "rows": 540,
+      "lapsed": 49,
+      "calls": 63,
+      "ruleCaught": 12,
+      "modelCaught": 19,
+      "modelCallsToMatch": 31
+    },
+    {
+      "period": "2026-02",
+      "trainRows": 8759,
+      "trainLapsed": 703,
+      "rows": 530,
+      "lapsed": 48,
+      "calls": 63,
+      "ruleCaught": 13,
+      "modelCaught": 17,
+      "modelCallsToMatch": 38
+    },
+    {
+      "period": "2026-03",
+      "trainRows": 9300,
+      "trainLapsed": 748,
+      "rows": 525,
+      "lapsed": 47,
+      "calls": 66,
+      "ruleCaught": 15,
+      "modelCaught": 15,
+      "modelCallsToMatch": 62
+    },
+    {
+      "period": "2026-04",
+      "trainRows": 9840,
+      "trainLapsed": 797,
+      "rows": 515,
+      "lapsed": 44,
+      "calls": 60,
+      "ruleCaught": 12,
+      "modelCaught": 16,
+      "modelCallsToMatch": 27
+    },
+    {
+      "period": "2026-05",
+      "trainRows": 10370,
+      "trainLapsed": 845,
+      "rows": 512,
+      "lapsed": 45,
+      "calls": 57,
+      "ruleCaught": 9,
+      "modelCaught": 13,
+      "modelCallsToMatch": 18
+    },
+    {
+      "period": "2026-06",
+      "trainRows": 10895,
+      "trainLapsed": 892,
+      "rows": 503,
+      "lapsed": 40,
+      "calls": 50,
+      "ruleCaught": 7,
+      "modelCaught": 11,
+      "modelCallsToMatch": 13
+    },
+    {
+      "period": "2026-07",
+      "trainRows": 11410,
+      "trainLapsed": 936,
+      "rows": 501,
+      "lapsed": 43,
+      "calls": 51,
+      "ruleCaught": 8,
+      "modelCaught": 14,
+      "modelCallsToMatch": 23
+    }
+  ],
+  "pooled": {
+    "rows": 11840,
+    "lapsed": 989,
+    "calls": 1024,
+    "baseRate": {
+      "count": 989,
+      "of": 11840,
+      "estimate": 0.0835304054054054,
+      "low": 0.07868065597131346,
+      "high": 0.08865032218023497
+    },
+    "rule": {
+      "recall": {
+        "count": 178,
+        "of": 989,
+        "estimate": 0.17997977755308392,
+        "low": 0.15728914537215027,
+        "high": 0.2051469169362784
+      },
+      "precision": {
+        "count": 178,
+        "of": 1024,
+        "estimate": 0.173828125,
+        "low": 0.15184717263751352,
+        "high": 0.19824723879708883
+      }
+    },
+    "model": {
+      "recall": {
+        "count": 272,
+        "of": 989,
+        "estimate": 0.2750252780586451,
+        "low": 0.2481065107589739,
+        "high": 0.3036850338338392
+      },
+      "precision": {
+        "count": 272,
+        "of": 1024,
+        "estimate": 0.265625,
+        "low": 0.2394853736278531,
+        "high": 0.2935165986604839
+      }
+    },
+    "onlyModel": 152,
+    "onlyRule": 58,
+    "pValue": 6.66461427115939e-11,
+    "modelCallsToMatch": 508,
+    "averagePrecision": 0.1941436076457496,
+    "brier": 0.07357077792989344,
+    "brierNoSkill": 0.07661333726568419,
+    "calibration": [
+      {
+        "from": 0,
+        "to": 0.2,
+        "rows": 11327,
+        "meanScore": 0.07616939352525559,
+        "observed": 0.07142226538359672
+      },
+      {
+        "from": 0.2,
+        "to": 0.4,
+        "rows": 387,
+        "meanScore": 0.2644428490435378,
+        "observed": 0.35658914728682173
+      },
+      {
+        "from": 0.4,
+        "to": 0.6,
+        "rows": 85,
+        "meanScore": 0.4847764593168901,
+        "observed": 0.3176470588235294
+      },
+      {
+        "from": 0.6,
+        "to": 0.8,
+        "rows": 28,
+        "meanScore": 0.7261714692623796,
+        "observed": 0.32142857142857145
+      },
+      {
+        "from": 0.8,
+        "to": 1,
+        "rows": 13,
+        "meanScore": 0.851681035384874,
+        "observed": 0.46153846153846156
+      }
+    ]
+  },
+  "weights": {
+    "monthsShort12": 0.18839108824838194,
+    "shortOfLast3": 0.041716831963662604,
+    "paidStreak": 0.10893165356215691,
+    "partMonths12": 0,
+    "lateShare6": 0.3602064691559064,
+    "payDay3": 0.20244897929657013,
+    "monthsSinceReceipt": -0.031540684122640966,
+    "tenure": 0.048814153464982794,
+    "refunded12": 0
+  },
+  "verdict": "MODEL_EARNS_ITS_PLACE",
+  "control": {
+    "candidate": "Random scores (the control)",
+    "pooled": {
+      "rows": 11840,
+      "lapsed": 989,
+      "calls": 1024,
+      "baseRate": {
+        "count": 989,
+        "of": 11840,
+        "estimate": 0.0835304054054054,
+        "low": 0.07868065597131346,
+        "high": 0.08865032218023497
+      },
+      "rule": {
+        "recall": {
+          "count": 178,
+          "of": 989,
+          "estimate": 0.17997977755308392,
+          "low": 0.15728914537215027,
+          "high": 0.2051469169362784
+        },
+        "precision": {
+          "count": 178,
+          "of": 1024,
+          "estimate": 0.173828125,
+          "low": 0.15184717263751352,
+          "high": 0.19824723879708883
+        }
+      },
+      "model": {
+        "recall": {
+          "count": 94,
+          "of": 989,
+          "estimate": 0.09504550050556117,
+          "low": 0.07830226632952274,
+          "high": 0.11492251393754101
+        },
+        "precision": {
+          "count": 94,
+          "of": 1024,
+          "estimate": 0.091796875,
+          "low": 0.07560455859032938,
+          "high": 0.11104054314519096
+        }
+      },
+      "onlyModel": 83,
+      "onlyRule": 167,
+      "pValue": 1.1719984848899409e-7,
+      "modelCallsToMatch": 1987,
+      "averagePrecision": 0.08614942297027706,
+      "brier": 0.3242814066269236,
+      "brierNoSkill": 0.07661333726568373,
+      "calibration": [
+        {
+          "from": 0,
+          "to": 0.2,
+          "rows": 2609,
+          "meanScore": 0.09482035264815462,
+          "observed": 0.09007282483710234
+        },
+        {
+          "from": 0.2,
+          "to": 0.4,
+          "rows": 2442,
+          "meanScore": 0.30554451547043643,
+          "observed": 0.08640458640458641
+        },
+        {
+          "from": 0.4,
+          "to": 0.6,
+          "rows": 2134,
+          "meanScore": 0.5008522930314796,
+          "observed": 0.07919400187441425
+        },
+        {
+          "from": 0.6,
+          "to": 0.8,
+          "rows": 2546,
+          "meanScore": 0.6932740682573808,
+          "observed": 0.07737627651217596
+        },
+        {
+          "from": 0.8,
+          "to": 1,
+          "rows": 2109,
+          "meanScore": 0.907804440136318,
+          "observed": 0.08392603129445235
+        }
+      ]
+    },
+    "verdict": "RULE_BETTER"
+  }
+}

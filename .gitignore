@@ -51,6 +51,10 @@ next-env.d.ts
 # dates and counts. Kept with the sales paperwork, never in the repository.
 /.trials/
 
+# The showcase script's register of the prospects' showcases this machine
+# opened: tenant ids, slugs and dates. Kept with the sales paperwork.
+/.showcases/
+
 # Real notices of death for the evaluation name real families. They are read
 # from here and never committed (evals/readings/README.md).
 /evals/readings/private/

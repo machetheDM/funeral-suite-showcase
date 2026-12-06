@@ -733,7 +733,17 @@ migration: questions are counted and recorded in `AuditLog`.
   `client.ts` inside a server action. It has no `NEXT_PUBLIC_` prefix, so
   Next never puts it in a page. A leaked key spends money and reads nothing
   of ours: the provider holds no parlour's records. The workspace spend
-  limit (`DEPLOY.md` §6 step 9) bounds that.
+  limit (`DEPLOY.md` §6 step 9) bounds that. `GEMINI_API_KEY` is held the
+  same way and sent in a header, never in an address that a log could
+  keep. It costs nothing if leaked (a free key with no billing) beyond its
+  daily cap, which a thief could spend so a demonstration fails for a day.
+- *Which provider sees what.* Since 6 December 2026 a showcase or trial
+  parlour's members are answered on Gemini's free tier, which may keep what
+  it is sent. Those parlours hold only made-up people (ARCHITECTURE.md
+  §3). `memberModelFor` (config.ts) never routes a LIVE parlour, or one
+  whose kind it could not read, to Gemini, `askAsMember` checks the kind
+  again before it uses the key, and `src/lib/db/assistant.test.ts` fails
+  the build if a live member reaches it.
 - *Whose records.* Fixed before the model is asked: the office's tools are
   built for the signed-in actor and open `withActor`; the member's are
   built for the phone's session and open `withMember` as `app_member`, and
@@ -1103,6 +1113,53 @@ exist.
   is set aside by a person. Meta sees every message; that is the
   parlour's agreement with Meta, as their phone's WhatsApp was.
 
+### A member paying from the app (built 17 November 2026, demonstration only)
+
+A member pays a month's premium from Payments in their own app, where the
+parlour's owner switched it on (`src/lib/payments/`,
+`src/lib/auth/member-payments.ts`, `src/app/pay/`, `PaymentSettings`,
+`AppPayment`, `AppPaymentNotice`, migration 20261117120000). No real
+provider is connected; the only one is the demonstration provider.
+
+- *Whose money.* Never ours. The phone is handed to the provider's own
+  page with the parlour's merchant account on it, and the provider
+  settles into the parlour's bank. No card number, bank login or balance
+  reaches this system. What lands here is the provider's notice, recorded
+  as premium events like any receipt.
+- *Off until the owner says.* `PaymentSettings` is off by default and can
+  be on only while a merchant account is connected (a check). Only the
+  owner reads or changes it, and who changed it and when is on the row
+  and in the trail.
+- *The demonstration provider in a live parlour.* Refused by a trigger on
+  `PaymentSettings`, whatever the application says. A live parlour has
+  no provider to connect until one is chosen.
+- *Who can write a payment.* Anybody can reach `/pay/notice/...`;
+  `proxy.ts` lets it through without a sign-in, as for WhatsApp. What
+  stands in is the provider's signature over the body (for the
+  demonstration provider, HMAC-SHA256 with a key derived from
+  `SESSION_SECRET` under its own label), checked in constant time before
+  the body is parsed; over 16 KB is refused unread. The notice must name
+  the parlour in its address, a payment started there with that provider
+  and that merchant account, and the amount the member was shown.
+  Anything else records nothing and says nothing about why.
+- *Sent twice.* Each outcome (paid, failed, reversed) is recorded once per
+  payment by a unique index, under an advisory lock on the payment. A
+  reversal is a REFUNDED premium beside the receipt, never an edit, and
+  only after a payment; a failure records no premium. `app_user` has no
+  `UPDATE` or `DELETE` on either table.
+- *Starting a payment.* Only from a phone signed in now, in a parlour
+  whose member app is open, with the option on, ten a day at most (a
+  trigger). The amount is the oldest month still owed, worked out again
+  on the server when the button is pressed; the page's month is only
+  compared with it. The checkout the phone is sent to is signed, so its
+  amount cannot be edited in the address bar. Never offered to a family
+  held for a funeral or a claim, and never on a reminder or notification.
+- *Residual.* Anybody holding `SESSION_SECRET` can sign demonstration
+  notices, which is no more than holding it already allows, and only in a
+  parlour that is not live. A real provider's notice keys will live in the
+  Container Apps secret store, and its adapter must check its own
+  signature the same way before this is offered to a live parlour.
+
 ## 8. Demo tenant
 
 Same database, `Tenant.kind = DEMO`, well-known id
@@ -1181,7 +1238,7 @@ carries a real business's name.
 |---|---|---|
 | A trial becoming a live parlour, or a live parlour becoming a trial, so a real book could be wiped by `end` or made-up people counted as real | `Tenant_trial_stays_a_trial` refuses any change of kind to or from `TRIAL`. `Tenant_trial_says_so` requires a name ending `(TRIAL)` and a slug starting `trial-`; `Tenant_live_slug_is_not_a_trial` refuses that slug on a live parlour; `Tenant_trial_has_an_end` requires an end date. Every guard that tested `kind = 'DEMO'` now tests `kind <> 'LIVE'`: no live message mode, no live message, the member app in demonstration only, left out of every total by `liveTenants()`. `trial-kind.test.ts` | LIVE and DEMO still flip, because nine test files turn a live fixture into a demo. A guard written later as `kind = 'DEMO'` would leave trials out; the four TypeScript sites and three SQL functions are the places to look |
 | Real people typed into a trial's structured fields | `Member_trial_marked` and its five siblings refuse a name without `DEMO ` and a phone outside 082 000 0000 to 082 000 9999 on member, dependant, deceased, informant, anniversary contact and referral; the data layer adds the prefix itself. `Member_in_a_trial_has_a_scenario`, deferred to commit, refuses a member with no scenario, and `TrialAccountHolder_guard` caps staff at two per scenario, so a trial holds at most forty account holders. Dependants, the deceased, informants, anniversary contacts and referrals are marked `DEMO` but not counted. No tribute page is published (`TributePage_not_in_a_trial`). `trial-people.test.ts`, `trial-holders.test.ts` | **The prefix marks a name; it does not make it made up.** A real person's name typed into a name field is accepted and stored as `DEMO` followed by that name; the database cannot tell it from an invented one. **Free text is not constrained.** Notes, intake text, a claim's basis and a tribute draft can hold a real family's details, with no POPIA operator agreement behind them. The banner, the guide, the trial terms, the end date and `end` are the mitigations. Reading the text to find real people would need a model, and that is refused |
-| The prospect's own sign-ins: the owner's real name and email, and the names and emails of staff the owner adds | Held only for the trial, as personal data of a business we are talking to. `check` reports how many sign-ins there are and never names or prints an email. `end` deletes them with everything else and frees the email for a live parlour. The register keeps ids, dates, counts and the database's role and host, never a name, email or password | Until `end` runs, they sit in the hosted database like any parlour's staff. A trial nobody ends keeps them: nothing ends one by itself. `check` flags a trial past its end date, and `DEPLOY.md` §7 makes `end` a step the day after each end date. Whether trials run on the host before an attorney has worded the trial terms is the owner's call (`DEPLOY.md` §4) |
+| The prospect's own sign-ins: the owner's real name and email, and the names and emails of staff the owner adds | Held only for the trial, as personal data of a business we are talking to. `check` reports how many sign-ins there are and never names or prints an email. `end` deletes them with everything else and frees the email for a live parlour. The register keeps ids, dates, counts and the database's role and host, never a name, email or password | Until `end` runs, they sit in the hosted database like any parlour's staff. A trial nobody ends keeps them: nothing ends one by itself. `check` flags a trial past its end date, and `DEPLOY.md` §7 makes `end` a step the day after each end date. The owner decided on 14 November 2026 that trials may run on the host before an attorney has worded the trial terms (`DEPLOY.md` §4), so this residual risk is accepted, not closed |
 | The made-up office sign-in, `Office (DEMO)`, under which the seeded history is recorded, being signed in to | `User_example_cannot_sign_in`: an example sign-in has no password and is switched off. `User_example_stays_example`: it stays an example, and no real sign-in becomes one. The data layer refuses to set its password or switch it on, and Account shows it without either control. Its address is `office@<slug>.invalid`, which no mail reaches. `trial-people.test.ts` | — |
 | Signing in to a trial after its end date | A staff sign-in with the right password, to a trial past its end date, is refused with "This trial ended on ..." and recorded as a failed sign-in. A wrong password gets the same words as every other failure, so the end date is never shown to somebody who does not know the password. A member's phone is held the same way: a code does not enrol it after the end date, and only the right PIN is told the trial ended. Every session opened in a trial, staff or member, ends at midnight on the last day at the latest. New account holders are refused after the end date by the database. `trial-sign-in.test.ts` | The cap is set when a session opens, so an `extend` does not lengthen one already open, and a trial shortened in the database by hand keeps sessions to the old date until they expire. The rows stay until `end` deletes them |
 | Teardown erasing the audit trail of what happened in a trial | `end` is the only teardown, and there is no reset. It deletes the trial's audit rows through `operator_erase`, as the operator may for POPIA (§6). It checks before it starts that the register can be written, and after the commit appends to `.trials/register.jsonl` the counts deleted per table and the first and last audit time. That line is the lasting record that a trail existed and was erased. `end` refuses a live parlour, the showcase's id, a slug not starting `trial-`, and a trial with no seeded holders, all checked inside its transaction | The register is a file on the operator's machine, not in the database. Losing it loses the record of which trials were opened; the database still holds whatever was not ended. No role can list parlours, so `check` with no `--tenant` reads only what the register remembers, and asks each database only about the trials the register has on it: a hosted trial is never called ended from a Docker window |
@@ -1240,23 +1297,91 @@ carries a real business's name.
 
 ## 10. What this does not yet cover
 
+- **The membership card kept on a phone opens to anyone who can try a
+  million PINs off the phone.** (16 November 2026.) A member may keep their
+  card on the phone to show it with no connection
+  (`src/lib/offline-card.ts`). It is sealed on the phone with AES-GCM under
+  a key made from their six-digit PIN (PBKDF2-SHA-256, 310,000 rounds), and
+  the offline page deletes it after five wrong PINs. That stops the next
+  person who picks up a shared family phone, which is the rule it keeps
+  (`PLAN.md` §4, milestone 5: nothing of a member's opens without the
+  PIN). It does not stop somebody who copies the browser's storage off the
+  phone and tries every PIN on a computer: a million tries at that cost is
+  minutes on a graphics card, and the five-try wipe is a rule of the page,
+  not of the data. What they would read is what a plastic card shows: the
+  parlour, the name as recorded, the membership number, the plan and a QR
+  of the number. No premium, payment, dependant or word about cover. The
+  office ending a phone does not reach the copy, because the server never
+  held it; setting the phone up again deletes it, and the member can
+  remove it from the card page. Tested in `src/lib/offline-card.test.ts`,
+  which opens with the offline page's own script what the card page sealed.
+- **The QR that sets up a phone is as exposed as the code beside it.** (16
+  November 2026.) It opens `/my/enrol#code=…`; the code travels after the
+  `#`, which a browser never sends to a server or in a Referer, and the
+  enrol page takes it off the address at once (`src/lib/enrol-link.ts`).
+  It only fills the box: the member still chooses the PIN. Somebody who
+  photographs the office screen has the code either way, for seven days
+  and one use, as they did before.
+
 - **Login form has not been exercised in a real Next request.** (Superseded:
   `npm run smoke:login` exercises it against `next start`.)
-- **The limit by address is one replica's memory.** (Narrowed 1 November
-  2026.) A known account is held after five wrong passwords
-  (`src/lib/auth/lockout.ts`). Every staff sign-in attempt, known email or
-  not, is also counted against the address the host's proxy saw, the last
-  entry of X-Forwarded-For, and the thirty-first in fifteen minutes is
-  refused before anything is looked up or checked
-  (`src/lib/auth/address-limit.ts`). Proved on the live site: thirty-one
-  attempts from one runner, each claiming a different address, and the last
-  refused (`.github/workflows/prove-address-limit.yml`). The count lives in the process: it is
-  whole only while the app runs as one replica (`--max-replicas 1`), and it
-  starts again when the replica does. Somebody with many addresses gets
-  thirty tries from each. A second replica, or a real parlour's volume,
-  moves this to the host's edge or the database. The member app is not counted
-  here: its PIN is held per phone, and its enrolment code is sixty bits that
-  work once for seven days (`src/lib/member-access.ts`).
+- **The office signed in with a password alone.** (Fixed for live parlours
+  20 November 2026; offered from 17 November.) An owner or admin signs in
+  with a second step: after the right password, a six-digit code from an
+  authenticator app (TOTP, RFC 6238; `src/lib/auth/totp.ts`, tested against
+  the RFC's own vectors). The right password sets only a ten-minute half
+  cookie, kept to `/login` with its own audience, which `readSessionToken`
+  refuses as a session; the code is what opens one. The code is checked
+  under the same row lock as the password, a wrong one is a `LOGIN_FAILED`
+  that the five-try hold counts, each code works once, and attempts are also
+  counted by address. The secret is sealed with AES-256-GCM under a key
+  derived from `SESSION_SECRET` and bound to the person's id; eight recovery
+  codes of 80 bits are kept as SHA-256 hashes and shown once. Never on the
+  showcase, whose password is published (refused by a trigger as well as the
+  page).
+
+  In a live parlour it is required, by the owner's decision. An owner or
+  admin there with none is sent, after the right password, to
+  `/login/second-step/set-up`, with a half cookie that only that page takes,
+  and gets no session until the new app's first code is right; that code
+  counts toward the same hold. It is also checked on every request
+  (`requireActor`): an owner's or admin's session in a live parlour ends as
+  soon as they have no step, so sessions opened before it was required
+  ended at deploy, an admin the owner resets is signed out at once, and
+  somebody who stops an old phone is signed out and sets up the new one at
+  the next sign-in. Proved through the real forms by `npm run smoke:login`
+  (set-up, then the code) and in `second-step.test.ts`.
+
+  What is left. The first sign-in after it became required is a password
+  alone: whoever holds the password then sets up the app. Every session
+  without it ended at once, so that moment comes soon after the deploy and
+  most likely to the person who uses the password. In a trial it is offered,
+  not required. Rotating `SESSION_SECRET` leaves every sealed secret
+  unreadable: such a person is refused, not let through, and recovers with a
+  recovery code or the owner's reset.
+- **The limit by address is one replica's memory.** (Fixed 17 November
+  2026.) Every staff sign-in attempt, known email or not, is counted against
+  the address the host's proxy saw, the last entry of X-Forwarded-For, and
+  the thirty-first in fifteen minutes is refused before anything is looked
+  up or checked (`src/lib/auth/address-limit.ts`; proved on the live site on
+  1 November by `.github/workflows/prove-address-limit.yml`). Until 17
+  November the count was a Map in the process: whole only while the app ran
+  as one replica, and forgotten whenever the replica restarted. It is now
+  held in the database, in `SignInAttempt` (migration 20261117120000), so
+  every replica counts against the same rows and a restart forgets nothing.
+  Attempts from one address are counted under an advisory lock, and
+  `address-limit.test.ts` sends thirty-five at once and fails if more than
+  thirty get through. The address is stored only as an HMAC under
+  `SESSION_SECRET`, and rows older than the window are deleted by the next
+  attempt. It is the one table with no `tenantId`, because an attempt is
+  counted before anybody is looked up; the "outside-tenants" boundary check
+  holds it to exactly four columns and three grants to `app_user`, and
+  `npm run verify:boundary` proves a `tenantId` column, an UPDATE grant or
+  a grant to the member role is caught. What is left: somebody with many
+  addresses still gets thirty tries from each, and the per-account hold
+  (`lockout.ts`) is what stops them on any one account. The member app's
+  door and the second step at an owner's sign-in have their own counts in
+  the same table.
 - **Staff sign-in checks one attempt at a time per account.** (Fixed 1
   November 2026.) Until then `src/lib/auth/login.ts` read the hold and
   wrote the failure as separate steps with no lock, so twenty wrong
@@ -1266,19 +1391,25 @@ carries a real business's name.
   locked is refused unchecked, recorded as `busy`, and not counted.
   `auth.test.ts` sends twenty at once and fails if more than five are
   checked; before the fix it counted twenty.
-- **No script-src in the Content-Security-Policy (11 November 2026).**
-  Every response now carries frame-ancestors, base-uri, object-src, HSTS,
-  nosniff, a referrer policy and a Permissions-Policy
-  (`src/lib/security-headers.ts`, checked by the smoke test on a running
-  server and the image). What is not there is the line that would stop an
-  injected script running. Next inlines its own bootstrap, so a policy that
-  allows it needs a per-request nonce, which makes every page dynamic, or
-  `'unsafe-inline'`, which stops nothing. React escapes what it renders, and
-  the five places that set HTML directly take a QR code drawn by the
-  `qrcode` library, one fixed script, and JSON with every `<` escaped
-  (`siteStructuredData`), so an injection needs a bug first; this is the
-  second wall, not the first. It is a rendering change to make page by
-  page, with a report-only period.
+- **No script-src in the Content-Security-Policy.** (Fixed 17 November
+  2026.) Every page is now sent with a policy made per request by
+  `src/proxy.ts`: `script-src 'nonce-…' 'strict-dynamic'`, with a fresh
+  128-bit nonce each time, on top of the fixed frame-ancestors, base-uri and
+  object-src lines. An injected `<script>`, an inline handler or a
+  `javascript:` link does not run, because its author cannot know the nonce.
+  Next puts the nonce on its own scripts; the two of ours that are inline
+  (the welcome screen's, in the layout, and the member's offline page) read
+  it from the request. Every page was already dynamic, so the nonce cost no
+  caching. Checked three ways: `proxy.test.ts` and `security-headers.test.ts`
+  hold the policy's shape; `npm run smoke:login` fetches pages from a real
+  `next start`, and fails if the nonce is missing, repeats, or is absent from
+  any `<script>` on the page; and a browser walk of every office screen, the
+  member's sign-in, enrolment and offline page, the demo and a tribute page
+  on 17 November recorded no policy violation and every page hydrated. What
+  is not covered: `style-src`. React writes style attributes and the pages
+  use them, which a nonce cannot cover, so a style policy would mean
+  `'unsafe-inline'` or rewriting every page. A style cannot run code, so
+  this is the smaller gap, and it is left open on purpose.
 - **The build's own supply chain (11 November 2026).** Closed as far as
   a private repository on GitHub Free allows: the job that runs dependencies'
   install scripts holds no write permission and no persisted token, the job
