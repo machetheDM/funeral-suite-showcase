@@ -56,10 +56,8 @@ The parlour's staff run the business from a browser or an installed window.
 
 | Area | Files | Why it is worth reading |
 |---|---|---|
-| **Tenant isolation in Postgres** | `prisma/migrations/`, `db/init/01-roles.sql`, `src/lib/db/` | `FORCE` row-level security with a `RESTRICTIVE` tenant policy, and three roles (`app_user`, `app_member`, `app_migrator`), none of which can bypass it |
-| **The boundary tests itself** | `scripts/verify-boundary.ts` | CI breaks the boundary 27 ways inside rolled-back transactions and fails if any break goes unnoticed |
-| **Audited data access** | `src/lib/db/dal/` | Every tenant query goes through `withActor`, which takes the tenant from the signed session, never a parameter, and records **reads** as well as writes |
-| **Sign-in** | `src/lib/auth/` | Hand-rolled sessions (argon2id, jose-signed cookies), lockouts derived from the audit trail, per-address limits |
+| **Tenant isolation in Postgres** | `db/init/01-roles.sql`, `src/lib/db/tenant-context.ts`, [ADR 0001](docs/adr/0001-tenant-isolation-in-postgres-rls.md), [ADR 0002](docs/adr/0002-separate-database-roles.md) | Three roles (`app_user`, `app_member`, `app_migrator`), none of which can bypass row-level security, and how a request is pinned to one parlour for one transaction |
+| **Security, in writing** | [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md) | STRIDE over the tenant boundary, sign-in, the operator role and the member app: what CI breaks on purpose to prove the boundary holds, how every read of a family's file is audited, and how sign-in is built (argon2id, signed cookies, lockouts from the audit trail) |
 | **The AI layer's safety checks** | `src/lib/assistant/` | A bounded tool loop, a wording guard on every member answer, and a clearance gate that keeps a model away from real families until it has passed an evaluation |
 | **Measuring before modelling** | `evals/`, `src/lib/follow-up-backtest/`, `src/lib/stats.ts` | Misread rates with Wilson intervals, and a backtest that makes a lapse model earn its place against the office's rule before one is built |
 | **Decisions and threats** | `docs/adr/`, `docs/THREAT-MODEL.md`, `docs/ARCHITECTURE.md` | Ten decision records, each with the check that proves it still holds, and a STRIDE threat model |
@@ -163,11 +161,13 @@ by mistake, and runs gitleaks before every commit
 ([ADR 0010](docs/adr/0010-showcase-by-allowlist.md)).
 
 **Not here, on purpose:** the product screens and business logic, the
+database schema and migrations, the data-access layer, sign-in, the
 roadmap and pricing, prospect notes, demo seed scripts, any real parlour's
 data, and every secret. Screenshots and the video under `media/` come from
 the demo parlour, where everyone is made up.
 
-Some documents link to the plan, the handover log, the deploy runbook or the
+Some documents link to code that is not published here, or to the plan, the
+handover log, the deploy runbook or the
 tablet study. Those stay in the private repository.
 
 Published for reading and review; all rights reserved ([`LICENSE`](LICENSE)).
