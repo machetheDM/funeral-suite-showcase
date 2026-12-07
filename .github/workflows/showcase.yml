@@ -1,0 +1,41 @@
+# The showcase's own CI. The private repository's workflows are published
+# under docs/ci-workflows/ to be read, not run: they build the whole app,
+# which is not here. This one checks what is here: no secret in the history,
+# and the published modules' tests pass.
+name: Showcase
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install, without install scripts
+        run: npm ci --ignore-scripts
+
+      - name: The published modules' tests
+        run: npx tsx --test src/lib/assistant/*.test.ts src/lib/follow-up-backtest/metrics.test.ts

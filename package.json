@@ -20,6 +20,7 @@
     "seed:demo:write": "tsx prisma/seed-demo.ts --write",
     "audit:high": "tsx scripts/audit-gate.ts",
     "eval:readings": "tsx scripts/eval-readings.ts",
+    "eval:member-assistant": "tsx scripts/eval-member-assistant.ts",
     "backtest:follow-up": "tsx scripts/backtest-follow-up.ts",
     "prepare": "node scripts/install-git-hooks.mjs",
     "db:up": "docker compose up -d --wait",
@@ -40,11 +41,11 @@
     "@zxing/library": "0.23.0",
     "argon2": "^0.45.1",
     "jose": "^6.2.12",
-    "next": "16.4.2",
+    "next": "16.4.6",
     "pg": "^8.23.0",
     "qrcode": "^1.5.4",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "sharp": "^0.35.5"
   },
   "devDependencies": {
@@ -56,7 +57,7 @@
     "@types/react-dom": "^19",
     "bwip-js": "4.11.4",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.4.6",
     "prisma": "7.10.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
@@ -66,6 +67,7 @@
     "mysql2": "^3.23.1",
     "deepmerge-ts": "^8.0.0",
     "source-map-js": "^1.2.2",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "effect": "^3.22.1"
   }
 }

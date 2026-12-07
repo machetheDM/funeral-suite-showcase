@@ -1,0 +1,17 @@
+{
+  "at": "2026-11-11T17:38:19.532Z",
+  "members": 400,
+  "months": 24,
+  "horizon": 3,
+  "draws": 10,
+  "verdicts": {
+    "model": {
+      "MODEL_EARNS_ITS_PLACE": 7,
+      "RULE_HOLDS": 3
+    },
+    "control": {
+      "RULE_BETTER": 9,
+      "RULE_HOLDS": 1
+    }
+  }
+}
